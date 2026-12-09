@@ -1,0 +1,15 @@
+{
+  "name": "figsa-app",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Federation of Indigenous Games South Africa - organisation database and membership app",
+  "scripts": {
+    "install:frontend": "npm --prefix frontend install",
+    "dev": "npm --prefix frontend run dev",
+    "build": "npm --prefix frontend run build",
+    "test:frontend": "npm --prefix frontend run typecheck",
+    "test:backend": "python backend/manage.py test figsa",
+    "migrate": "python backend/manage.py migrate",
+    "seed:demo": "python backend/manage.py seed_demo"
+  }
+}

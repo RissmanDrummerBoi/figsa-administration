@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="FIGSA emblem placeholder">
+  <defs>
+    <linearGradient id="shield" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#116146"/>
+      <stop offset="1" stop-color="#083a2a"/>
+    </linearGradient>
+  </defs>
+  <path d="M256 28 456 104v166c0 118-84 186-200 214C140 456 56 388 56 270V104Z" fill="url(#shield)"/>
+  <path d="M256 46 438 114v156c0 108-76 170-182 196C150 440 74 378 74 270V114Z" fill="none" stroke="#d9a441" stroke-width="8"/>
+  <circle cx="256" cy="252" r="116" fill="#f6efe1"/>
+  <circle cx="256" cy="252" r="116" fill="none" stroke="#d9a441" stroke-width="6"/>
+  <g fill="#0d4d38">
+    <circle cx="256" cy="252" r="46"/>
+    <g transform="translate(256 252)">
+      <g>
+        <path d="M0-92 10-66-10-66Z" fill="#0d4d38"/>
+        <path d="M0 92 10 66-10 66Z" fill="#0d4d38"/>
+        <path d="M-92 0-66 10-66-10Z" fill="#0d4d38"/>
+        <path d="M92 0 66 10 66-10Z" fill="#0d4d38"/>
+        <path d="M-65-65-40-49-49-40Z" fill="#0d4d38"/>
+        <path d="M65 65 40 49 49 40Z" fill="#0d4d38"/>
+        <path d="M65-65 49-40 40-49Z" fill="#0d4d38"/>
+        <path d="M-65 65-49 40-40 49Z" fill="#0d4d38"/>
+      </g>
+    </g>
+    <circle cx="256" cy="252" r="20" fill="#d9a441"/>
+  </g>
+  <g fill="#d9a441">
+    <circle cx="172" cy="410" r="7"/>
+    <circle cx="200" cy="424" r="7"/>
+    <circle cx="230" cy="432" r="7"/>
+    <circle cx="256" cy="435" r="7"/>
+    <circle cx="282" cy="432" r="7"/>
+    <circle cx="312" cy="424" r="7"/>
+    <circle cx="340" cy="410" r="7"/>
+  </g>
+  <text x="256" y="352" text-anchor="middle" font-family="Georgia, 'Times New Roman', serif" font-size="58" font-weight="700" letter-spacing="6" fill="#0d4d38">FIGSA</text>
+</svg>
