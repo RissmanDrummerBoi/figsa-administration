@@ -104,7 +104,7 @@ export function AppShell({ children }: { children: ReactNode }) {
       {open && <div className="sidebar-backdrop" onClick={() => setOpen(false)} aria-hidden="true" />}
       <aside className={`sidebar${open ? " open" : ""}`} aria-label="Main navigation">
         <div className="sidebar-brand">
-          <img src="/brand/figsa-mark.svg" alt="" />
+          <img src="/brand/figsa-logo.jpg" alt="" />
           <div>
             <strong>FIGSA</strong>
             <span>Administration</span>

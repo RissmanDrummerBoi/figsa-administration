@@ -1,8 +1,9 @@
-import { Navigate, Route, Routes } from "react-router-dom";
+import { Navigate, Route, Routes, useLocation } from "react-router-dom";
 import { useAuth } from "./auth";
 import { AppShell } from "./components/AppShell";
 import { LoadingScreen } from "./components/State";
 import { LoginPage } from "./pages/LoginPage";
+import { PublicLivePage } from "./pages/PublicLivePage";
 import { DashboardPage } from "./pages/DashboardPage";
 import { MembersPage } from "./pages/MembersPage";
 import { MemberDetailPage } from "./pages/MemberDetailPage";
@@ -21,6 +22,11 @@ import { AdminPage } from "./pages/AdminPage";
 
 export function App() {
   const { loading, admin, setupRequired } = useAuth();
+  const location = useLocation();
+
+  if (location.pathname === "/live" || location.pathname.startsWith("/live/")) {
+    return <PublicLivePage />;
+  }
 
   if (loading) return <LoadingScreen label="Loading FIGSA…" />;
 

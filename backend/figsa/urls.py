@@ -26,6 +26,7 @@ urlpatterns = [
     path("auth/password/", views.ChangePasswordView.as_view(), name="change-password"),
     path("settings/", views.SettingsView.as_view(), name="settings"),
     path("live-scores/", views.LiveScoresView.as_view(), name="live-scores"),
+    path("public/live-scores/", views.PublicLiveScoresView.as_view(), name="public-live-scores"),
     path("reports/summary/", views.SummaryReportView.as_view(), name="report-summary"),
     path("reports/membership/", views.MembershipReportView.as_view(), name="report-membership"),
     path("reports/revenue/", views.RevenueReportView.as_view(), name="report-revenue"),

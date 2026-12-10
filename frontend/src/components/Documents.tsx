@@ -8,7 +8,7 @@ export function MemberCard({ card }: { card: CardResponse }) {
   return (
     <div className="member-card print-sheet">
       <div className="member-card-head">
-        <img src="/brand/figsa-mark.svg" alt="" />
+        <img src="/brand/figsa-logo.jpg" alt="" />
         <div>
           <strong>{organisation.name || "Federation of Indigenous Games South Africa"}</strong>
           <span>{organisation.abbreviation || "FIGSA"} · Membership card</span>

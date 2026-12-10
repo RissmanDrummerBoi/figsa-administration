@@ -227,6 +227,11 @@ export const players = {
   remove: (id: number) => api.delete(`/players/${id}`),
 };
 
+export const publicScores = {
+  live: (eventId?: number) =>
+    api.get<LiveScores>("/public/live-scores", eventId ? { eventId } : undefined),
+};
+
 export const events = {
   list: (params?: Query) => api.get<Paginated<GameEvent>>("/events", params),
   get: (id: number) => api.get<GameEvent>(`/events/${id}`),

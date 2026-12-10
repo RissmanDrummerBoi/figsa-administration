@@ -19,6 +19,7 @@ from django.utils.decorators import method_decorator
 from django.views.decorators.csrf import ensure_csrf_cookie
 from rest_framework import status, viewsets
 from rest_framework.decorators import action
+from rest_framework.exceptions import ValidationError
 from rest_framework.pagination import PageNumberPagination
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
@@ -639,7 +640,7 @@ class EventViewSet(SafeDestroyMixin, viewsets.ModelViewSet):
     @action(detail=True, methods=["get"])
     def overview(self, request, pk=None):
         event = self.get_object()
-        matches = event.matches.select_related("home_team", "away_team", "code")
+        matches = event.matches.select_related("home_team", "away_team", "code").prefetch_related("periods")
         standings = build_standings(matches)
         return Response(
             {
@@ -705,7 +706,7 @@ class MatchViewSet(viewsets.ModelViewSet):
     pagination_class = StandardPagination
 
     def get_queryset(self):
-        qs = Match.objects.select_related("event", "code", "home_team", "away_team")
+        qs = Match.objects.select_related("event", "code", "home_team", "away_team").prefetch_related("periods")
         qs = scoped(qs, self.request.user, field="event__province")
         params = self.request.query_params
         if params.get("eventId"):
@@ -731,42 +732,78 @@ class MatchViewSet(viewsets.ModelViewSet):
         instance.delete()
 
 
+def _positive_int_param(params, name):
+    """Read an optional positive integer query parameter with a clean 400."""
+    raw = params.get(name)
+    if raw in (None, ""):
+        return None
+    try:
+        value = int(raw)
+    except (TypeError, ValueError):
+        raise ValidationError({name: "Enter a whole number."})
+    if value < 1:
+        raise ValidationError({name: "Enter a positive whole number."})
+    return value
+
+
+def _scoreboard_payload(base, request):
+    params = request.query_params
+    event_id = _positive_int_param(params, "eventId")
+    if event_id is not None:
+        base = base.filter(event_id=event_id)
+    code_id = _positive_int_param(params, "codeId")
+    if code_id is not None:
+        base = base.filter(code_id=code_id)
+
+    live = list(base.filter(status=Match.Status.LIVE).order_by("-updated_at", "id"))
+    recent = list(base.filter(status=Match.Status.COMPLETED).order_by("-played_at", "-id")[:6])
+    upcoming = list(
+        base.filter(status=Match.Status.SCHEDULED, played_at__gte=timezone.localdate())
+        .order_by("played_at", "id")[:6]
+    )
+    context = {"request": request}
+    return {
+        "generatedAt": timezone.now(),
+        "counts": {
+            "live": len(live),
+            "scheduled": base.filter(status=Match.Status.SCHEDULED).count(),
+            "completed": base.filter(status=Match.Status.COMPLETED).count(),
+        },
+        "live": LiveMatchSerializer(live, many=True, context=context).data,
+        "recent": LiveMatchSerializer(recent, many=True, context=context).data,
+        "upcoming": LiveMatchSerializer(upcoming, many=True, context=context).data,
+    }
+
+
 class LiveScoresView(APIView):
     """Read-only scoreboard feed for automatic refresh in the frontend."""
 
     def get(self, request):
-        params = request.query_params
         base = Match.objects.select_related(
             "event", "event__province", "code", "home_team", "away_team"
-        )
+        ).prefetch_related("periods")
         base = scoped(base, request.user, field="event__province")
-        if params.get("eventId"):
-            base = base.filter(event_id=params["eventId"])
-        if params.get("codeId"):
-            base = base.filter(code_id=params["codeId"])
+        return Response(_scoreboard_payload(base, request))
 
-        live = list(base.filter(status=Match.Status.LIVE).order_by("-updated_at", "id"))
-        recent = list(
-            base.filter(status=Match.Status.COMPLETED).order_by("-played_at", "-id")[:6]
+
+class PublicLiveScoresView(APIView):
+    """Unauthenticated scoreboard limited to events that opted in to publication.
+
+    Only team, fixture and score data is exposed; no member or player records.
+    """
+
+    permission_classes = [AllowAny]
+    authentication_classes = []
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = "public_scores"
+
+    def get(self, request):
+        base = (
+            Match.objects.filter(event__scores_public=True)
+            .select_related("event", "event__province", "code", "home_team", "away_team")
+            .prefetch_related("periods")
         )
-        upcoming = list(
-            base.filter(status=Match.Status.SCHEDULED, played_at__gte=timezone.localdate())
-            .order_by("played_at", "id")[:6]
-        )
-        context = {"request": request}
-        return Response(
-            {
-                "generatedAt": timezone.now(),
-                "counts": {
-                    "live": len(live),
-                    "scheduled": base.filter(status=Match.Status.SCHEDULED).count(),
-                    "completed": base.filter(status=Match.Status.COMPLETED).count(),
-                },
-                "live": LiveMatchSerializer(live, many=True, context=context).data,
-                "recent": LiveMatchSerializer(recent, many=True, context=context).data,
-                "upcoming": LiveMatchSerializer(upcoming, many=True, context=context).data,
-            }
-        )
+        return Response(_scoreboard_payload(base, request))
 
 
 # ---------------------------------------------------------------------------

@@ -1,3 +1,9 @@
-# This is an administrative application. Do not index it in search engines.
+# Public live scores are shareable; the administration app is not indexed.
 User-agent: *
 Disallow: /
+Allow: /live
+Allow: /api/public/
+Allow: /assets/
+Allow: /brand/
+Allow: /manifest.webmanifest
+Allow: /robots.txt

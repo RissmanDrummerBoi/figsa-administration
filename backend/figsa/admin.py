@@ -1,5 +1,7 @@
 from django.contrib import admin
 from django.contrib.auth.admin import UserAdmin as BaseUserAdmin
+from django.core.exceptions import ValidationError
+from django.forms.models import BaseInlineFormSet
 
 from .models import (
     AuditLog,
@@ -8,6 +10,7 @@ from .models import (
     DocumentSequence,
     Event,
     Match,
+    MatchPeriod,
     Member,
     Municipality,
     OrganisationSettings,
@@ -100,15 +103,59 @@ class PlayerAdmin(admin.ModelAdmin):
 
 @admin.register(Event)
 class EventAdmin(admin.ModelAdmin):
-    list_display = ("name", "code", "province", "start_date", "status")
-    list_filter = ("status", "province", "code")
+    list_display = ("name", "code", "province", "start_date", "status", "scores_public")
+    list_filter = ("status", "province", "code", "scores_public")
     search_fields = ("name", "venue")
+
+
+class MatchPeriodInlineFormSet(BaseInlineFormSet):
+    """Reject drawn periods for sets matches, matching the API rules."""
+
+    def clean(self):
+        super().clean()
+        if any(self.errors):
+            return
+        match = self.instance
+        if not match or match.scoring_mode != Match.ScoringMode.SETS:
+            return
+        for form in self.forms:
+            if not form.cleaned_data or form.cleaned_data.get("DELETE"):
+                continue
+            home = form.cleaned_data.get("home_score")
+            away = form.cleaned_data.get("away_score")
+            if home is not None and away is not None and home == away:
+                raise ValidationError("In sets mode every period needs a winner; remove the draw.")
+
+
+class MatchPeriodInline(admin.TabularInline):
+    model = MatchPeriod
+    formset = MatchPeriodInlineFormSet
+    extra = 0
 
 
 @admin.register(Match)
 class MatchAdmin(admin.ModelAdmin):
-    list_display = ("event", "home_team", "away_team", "home_score", "away_score", "status")
-    list_filter = ("status", "code")
+    list_display = ("event", "home_team", "away_team", "home_score", "away_score", "scoring_mode", "status")
+    list_filter = ("status", "code", "scoring_mode")
+    inlines = [MatchPeriodInline]
+
+    def save_related(self, request, form, formsets, change):
+        super().save_related(request, form, formsets, change)
+        match = form.instance
+        periods = list(match.periods.all())
+        if not periods:
+            # Without periods the totals are entered independently.
+            return
+        if match.scoring_mode == Match.ScoringMode.SETS:
+            home_score = sum(1 for period in periods if period.home_score > period.away_score)
+            away_score = sum(1 for period in periods if period.away_score > period.home_score)
+        else:
+            home_score = sum(period.home_score for period in periods)
+            away_score = sum(period.away_score for period in periods)
+        if match.home_score != home_score or match.away_score != away_score:
+            match.home_score = home_score
+            match.away_score = away_score
+            match.save(update_fields=["home_score", "away_score", "updated_at"])
 
 
 @admin.register(Payment)

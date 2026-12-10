@@ -23,6 +23,7 @@ from figsa.models import (
     DocumentSequence,
     Event,
     Match,
+    MatchPeriod,
     Member,
     Municipality,
     OrganisationSettings,
@@ -327,11 +328,12 @@ class Command(BaseCommand):
             end_date=today,
             status=Event.Status.IN_PROGRESS,
             description="Demo live fixture created for testing. Not an official FIGSA event.",
+            scores_public=True,
             created_by=super_admin,
         )
         events.append(live_event)
         if len(live_teams) == 2:
-            Match.objects.create(
+            live_match = Match.objects.create(
                 event=live_event,
                 code=codes["Morabaraba"],
                 home_team=live_teams[0],
@@ -340,9 +342,48 @@ class Command(BaseCommand):
                 away_score=3,
                 played_at=today,
                 stage="Live demonstration",
+                scoring_mode=Match.ScoringMode.AGGREGATE,
+                period_label="Period",
                 clock="35'",
                 status=Match.Status.LIVE,
             )
+            for order, (label, home, away) in enumerate(
+                [("Period 1", 1, 0), ("Period 2", 1, 1), ("Period 3", 2, 2)]
+            ):
+                MatchPeriod.objects.create(
+                    match=live_match,
+                    label=label,
+                    home_score=home,
+                    away_score=away,
+                    order=order,
+                )
+
+        # A completed fixture demonstrating sets scoring (best of three).
+        set_teams = [team for team in teams if team.code_id == codes["Morabaraba"].id][2:4]
+        if len(set_teams) == 2:
+            sets_match = Match.objects.create(
+                event=live_event,
+                code=codes["Morabaraba"],
+                home_team=set_teams[0],
+                away_team=set_teams[1],
+                home_score=2,
+                away_score=1,
+                played_at=today,
+                stage="Sets demonstration",
+                scoring_mode=Match.ScoringMode.SETS,
+                period_label="Set",
+                status=Match.Status.COMPLETED,
+            )
+            for order, (label, home, away) in enumerate(
+                [("Set 1", 21, 18), ("Set 2", 19, 21), ("Set 3", 21, 15)]
+            ):
+                MatchPeriod.objects.create(
+                    match=sets_match,
+                    label=label,
+                    home_score=home,
+                    away_score=away,
+                    order=order,
+                )
 
         completed = events[0]
         for index in range(0, min(6, len(teams) - 1), 2):

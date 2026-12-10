@@ -13,6 +13,7 @@ from .models import (
     District,
     Event,
     Match,
+    MatchPeriod,
     Member,
     Municipality,
     OrganisationSettings,
@@ -573,6 +574,294 @@ class LiveScoresTests(BaseTestCase):
         self.assertEqual(len(board.data["live"]), 0)
         self.assertEqual(len(board.data["recent"]), 1)
         self.assertEqual(board.data["recent"][0]["home_team_name"], "Team A")
+
+
+class PeriodScoringTests(BaseTestCase):
+    def setUp(self):
+        self.as_super()
+        self.team_a = Team.objects.create(name="Team A", code=self.code, province=self.gauteng)
+        self.team_b = Team.objects.create(name="Team B", code=self.code, province=self.gauteng)
+        self.event = Event.objects.create(
+            name="Period Event",
+            code=self.code,
+            province=self.gauteng,
+            start_date=timezone.localdate(),
+            status=Event.Status.IN_PROGRESS,
+        )
+
+    def payload(self, **overrides):
+        data = {
+            "event": self.event.id,
+            "code": self.code.id,
+            "home_team": self.team_a.id,
+            "away_team": self.team_b.id,
+            "played_at": timezone.localdate().isoformat(),
+            "status": "completed",
+        }
+        data.update(overrides)
+        return data
+
+    def test_aggregate_periods_are_saved_and_returned(self):
+        response = self.client.post(
+            "/api/matches/",
+            self.payload(
+                home_score=5,
+                away_score=3,
+                scoring_mode="aggregate",
+                period_label="Quarter",
+                periods=[
+                    {"label": "Q1", "home_score": 2, "away_score": 1},
+                    {"label": "Q2", "home_score": 1, "away_score": 1},
+                    {"label": "Q3", "home_score": 0, "away_score": 1},
+                    {"label": "Q4", "home_score": 2, "away_score": 0},
+                ],
+            ),
+            format="json",
+        )
+        self.assertEqual(response.status_code, 201, response.data)
+        self.assertEqual(response.data["scoring_mode"], "aggregate")
+        self.assertEqual(len(response.data["periods"]), 4)
+        self.assertEqual(response.data["periods"][0]["label"], "Q1")
+        self.assertEqual(response.data["periods"][3]["home_score"], 2)
+
+    def test_aggregate_period_totals_must_match(self):
+        response = self.client.post(
+            "/api/matches/",
+            self.payload(
+                home_score=9,
+                away_score=3,
+                periods=[
+                    {"label": "Q1", "home_score": 2, "away_score": 1},
+                    {"label": "Q2", "home_score": 1, "away_score": 1},
+                ],
+            ),
+            format="json",
+        )
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("home_score", response.data["fields"])
+
+    def test_aggregate_totals_are_filled_from_periods(self):
+        response = self.client.post(
+            "/api/matches/",
+            self.payload(
+                status="scheduled",
+                periods=[
+                    {"label": "Innings 1", "home_score": 4, "away_score": 3},
+                    {"label": "Innings 2", "home_score": 2, "away_score": 2},
+                ],
+            ),
+            format="json",
+        )
+        self.assertEqual(response.status_code, 201, response.data)
+        self.assertEqual(response.data["home_score"], 6)
+        self.assertEqual(response.data["away_score"], 5)
+
+    def test_sets_mode_derives_totals_from_period_winners(self):
+        response = self.client.post(
+            "/api/matches/",
+            self.payload(
+                scoring_mode="sets",
+                period_label="Set",
+                periods=[
+                    {"label": "Set 1", "home_score": 21, "away_score": 18},
+                    {"label": "Set 2", "home_score": 19, "away_score": 21},
+                    {"label": "Set 3", "home_score": 21, "away_score": 15},
+                ],
+            ),
+            format="json",
+        )
+        self.assertEqual(response.status_code, 201, response.data)
+        self.assertEqual(response.data["home_score"], 2)
+        self.assertEqual(response.data["away_score"], 1)
+
+    def test_sets_mode_rejects_drawn_period(self):
+        response = self.client.post(
+            "/api/matches/",
+            self.payload(
+                scoring_mode="sets",
+                periods=[
+                    {"label": "Set 1", "home_score": 21, "away_score": 21},
+                    {"label": "Set 2", "home_score": 21, "away_score": 18},
+                ],
+            ),
+            format="json",
+        )
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("periods", response.data["fields"])
+
+    def test_updating_periods_replaces_the_previous_set(self):
+        created = self.client.post(
+            "/api/matches/",
+            self.payload(
+                scoring_mode="sets",
+                home_score=2,
+                away_score=0,
+                periods=[
+                    {"label": "Set 1", "home_score": 21, "away_score": 18},
+                    {"label": "Set 2", "home_score": 21, "away_score": 15},
+                ],
+            ),
+            format="json",
+        )
+        self.assertEqual(created.status_code, 201, created.data)
+
+        updated = self.client.patch(
+            f"/api/matches/{created.data['id']}/",
+            {
+                "home_score": 0,
+                "away_score": 2,
+                "periods": [
+                    {"label": "Set 2", "home_score": 15, "away_score": 21},
+                    {"label": "Set 3", "home_score": 12, "away_score": 21},
+                ],
+            },
+            format="json",
+        )
+        self.assertEqual(updated.status_code, 200, updated.data)
+        self.assertEqual(len(updated.data["periods"]), 2)
+        self.assertEqual(updated.data["periods"][1]["label"], "Set 3")
+        self.assertEqual(MatchPeriod.objects.filter(match_id=created.data["id"]).count(), 2)
+
+    def test_replacing_periods_without_totals_derives_new_totals(self):
+        created = self.client.post(
+            "/api/matches/",
+            self.payload(
+                home_score=3,
+                away_score=1,
+                periods=[
+                    {"label": "Q1", "home_score": 2, "away_score": 0},
+                    {"label": "Q2", "home_score": 1, "away_score": 1},
+                ],
+            ),
+            format="json",
+        )
+        self.assertEqual(created.status_code, 201, created.data)
+
+        updated = self.client.patch(
+            f"/api/matches/{created.data['id']}/",
+            {
+                "periods": [
+                    {"label": "Q1", "home_score": 2, "away_score": 0},
+                    {"label": "Q2", "home_score": 2, "away_score": 1},
+                ],
+            },
+            format="json",
+        )
+        self.assertEqual(updated.status_code, 200, updated.data)
+        self.assertEqual(updated.data["home_score"], 4)
+        self.assertEqual(updated.data["away_score"], 1)
+
+    def test_replacing_periods_still_rejects_an_explicit_wrong_total(self):
+        created = self.client.post(
+            "/api/matches/",
+            self.payload(
+                home_score=3,
+                away_score=1,
+                periods=[
+                    {"label": "Q1", "home_score": 2, "away_score": 0},
+                    {"label": "Q2", "home_score": 1, "away_score": 1},
+                ],
+            ),
+            format="json",
+        )
+        self.assertEqual(created.status_code, 201, created.data)
+
+        updated = self.client.patch(
+            f"/api/matches/{created.data['id']}/",
+            {
+                "home_score": 9,
+                "periods": [
+                    {"label": "Q1", "home_score": 2, "away_score": 0},
+                    {"label": "Q2", "home_score": 2, "away_score": 1},
+                ],
+            },
+            format="json",
+        )
+        self.assertEqual(updated.status_code, 400)
+        self.assertIn("home_score", updated.data["fields"])
+
+    def test_incomplete_period_returns_a_field_error(self):
+        created = self.client.post(
+            "/api/matches/",
+            self.payload(status="scheduled"),
+            format="json",
+        )
+        self.assertEqual(created.status_code, 201, created.data)
+
+        updated = self.client.patch(
+            f"/api/matches/{created.data['id']}/",
+            {"periods": [{"label": "Q1", "home_score": 1}]},
+            format="json",
+        )
+        self.assertEqual(updated.status_code, 400)
+        self.assertIn("periods", updated.data["fields"])
+
+
+class PublicScoreboardTests(BaseTestCase):
+    def setUp(self):
+        self.team_a = Team.objects.create(name="Team A", code=self.code, province=self.gauteng)
+        self.team_b = Team.objects.create(name="Team B", code=self.code, province=self.gauteng)
+        self.private_event = Event.objects.create(
+            name="Private Event",
+            code=self.code,
+            province=self.gauteng,
+            start_date=timezone.localdate(),
+            status=Event.Status.IN_PROGRESS,
+        )
+        self.public_event = Event.objects.create(
+            name="Public Event",
+            code=self.code,
+            province=self.gauteng,
+            start_date=timezone.localdate(),
+            status=Event.Status.IN_PROGRESS,
+            scores_public=True,
+        )
+        for event, home_score, away_score in (
+            (self.private_event, 9, 1),
+            (self.public_event, 2, 1),
+        ):
+            Match.objects.create(
+                event=event,
+                code=self.code,
+                home_team=self.team_a,
+                away_team=self.team_b,
+                home_score=home_score,
+                away_score=away_score,
+                played_at=timezone.localdate(),
+                clock="20'",
+                status=Match.Status.LIVE,
+            )
+
+    def test_public_feed_is_anonymous_and_limited_to_opted_in_events(self):
+        self.client.logout()
+        response = self.client.get("/api/public/live-scores/")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data["counts"]["live"], 1)
+        self.assertEqual(len(response.data["live"]), 1)
+        self.assertEqual(response.data["live"][0]["home_score"], 2)
+        self.assertEqual(response.data["live"][0]["event_name"], "Public Event")
+
+    def test_public_feed_cannot_be_filtered_to_private_events(self):
+        self.client.logout()
+        response = self.client.get(f"/api/public/live-scores/?eventId={self.private_event.id}")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(len(response.data["live"]), 0)
+        self.assertEqual(response.data["counts"]["completed"], 0)
+
+    def test_public_feed_rejects_non_numeric_filters(self):
+        self.client.logout()
+        response = self.client.get("/api/public/live-scores/?eventId=not-a-number")
+        self.assertEqual(response.status_code, 400)
+
+        self.as_gauteng()
+        response = self.client.get("/api/live-scores/?codeId=-4")
+        self.assertEqual(response.status_code, 400)
+
+    def test_authenticated_feed_still_includes_private_events(self):
+        self.as_gauteng()
+        response = self.client.get("/api/live-scores/")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data["counts"]["live"], 2)
 
 
 class AdminAndSettingsTests(BaseTestCase):

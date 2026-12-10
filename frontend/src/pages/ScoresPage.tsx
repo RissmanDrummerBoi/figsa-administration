@@ -6,6 +6,7 @@ import { ConfirmDialog } from "../components/ConfirmDialog";
 import { Icon } from "../components/Icon";
 import { LiveScoreboard } from "../components/LiveScoreboard";
 import { PageHeader } from "../components/PageHeader";
+import { PeriodBreakdown } from "../components/PeriodBreakdown";
 import { EmptyState, ErrorState, Pagination, SkeletonRows } from "../components/State";
 import { StatusPill } from "../components/Status";
 import { useAsync } from "../hooks";
@@ -133,6 +134,9 @@ export function ScoresPage() {
                 <Icon name="calendar" size={15} /> Open event
               </Link>
             )}
+            <Link className="btn btn-secondary btn-small" to="/live">
+              <Icon name="external" size={15} /> Public board
+            </Link>
           </div>
 
           {loading && <SkeletonRows rows={6} columns={6} />}
@@ -237,7 +241,10 @@ export function ScoresPage() {
                       <td>{match.stage || "—"}</td>
                       <td className="cell-title">{match.homeTeamName}</td>
                       <td className="numeric strong">
-                        {match.homeScore ?? "—"} : {match.awayScore ?? "—"}
+                        <div>
+                          {match.homeScore ?? "—"} : {match.awayScore ?? "—"}
+                        </div>
+                        <PeriodBreakdown periods={match.periods} />
                       </td>
                       <td className="cell-title">{match.awayTeamName}</td>
                       <td>{formatDate(match.playedAt)}</td>

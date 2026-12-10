@@ -29,9 +29,11 @@ official use:
   Events page are a structure transcribed from a supplied sheet. No budgets,
   points or prizes have been entered because the source values could not be
   read reliably. Confirm the source document before configuring them.
-- **Logo and branding:** `frontend/public/brand/*` contains a generic
-  placeholder mark and generated placeholder icons. Replace them with approved
-  FIGSA artwork. Nothing in this app claims to be the official logo.
+- **Logo and branding:** the colours, logo and PWA icons in
+  `frontend/public/brand/*` are derived from the FIGSA logo file supplied for
+  this project. Confirm that the organisation has approved their use before
+  publishing, and replace the raster copy with approved vector artwork if
+  available.
 - **Wording, links and contact details:** no official FIGSA wording, links,
   email addresses or phone numbers are asserted. Support details are blank or
   example values and must be configured before publication.
@@ -53,8 +55,12 @@ official use:
   membership fees.
 - Events, fixtures, results and automatically calculated standings.
 - Live scoreboard: a fixture can be marked Live with the current score and an
-  optional clock or period. Live matches refresh automatically on the Scores
-  and event pages.
+  optional clock. Scoring can be a single aggregate total (goals, points, runs)
+  or sets/periods won, with a period-by-period breakdown shown on the board.
+  Live matches refresh automatically on the Scores, event and public pages.
+- Optional public scoreboard: an event can be published read-only at `/live`
+  without a sign-in. Only team names, fixtures and scores are exposed — never
+  member or player records.
 - Payments with generated receipt numbers, printable receipts, voiding instead
   of editing or deleting, and revenue/outstanding reports.
 - Audit trail, administrator management, organisation settings and a JSON
@@ -75,7 +81,7 @@ serializers stay in snake_case.
 ## Requirements
 
 - Python 3.12 or newer
-- Node.js 20 or newer
+- Node.js 22.12 or newer (required by Vitest 5)
 - npm
 
 ## Setup
@@ -152,6 +158,36 @@ python backend\manage.py runserver 127.0.0.1:8000
 Open `http://127.0.0.1:8000`. This is the recommended way to smoke-test the
 production build locally.
 
+## Deployment checklist
+
+The app is a single Django service: build the frontend, then run Django with
+`FIGSA_DEBUG=0` behind HTTPS. The SQLite database and `.secret_key` must be on
+persistent storage.
+
+1. Build the frontend with `npm ci --prefix frontend && npm run build`.
+2. Set `FIGSA_DEBUG=0`, `FIGSA_SECRET_KEY`, `FIGSA_ALLOWED_HOSTS` (for example
+   `figsa.example.org`) and `FIGSA_CSRF_TRUSTED_ORIGINS`
+   (`https://figsa.example.org`).
+3. Run `python backend/manage.py migrate --noinput` and
+   `python backend/manage.py collectstatic --noinput` (only Django admin static
+   files need collecting).
+4. Create the first administrator through the app's first-run setup screen, or
+   run `python backend/manage.py createsuperuser` for the Django admin.
+5. Do **not** run `seed_demo` on the production database. If demo data was used,
+   remove it and change every demo password.
+6. Back up `backend/db.sqlite3`, `.secret_key` and uploaded media to encrypted
+   storage, and restrict access. The JSON backup endpoint contains personal
+   data and is for administrators only.
+7. Serve the process with a production WSGI/ASGI server (for example
+   `uvicorn config.asgi:application`) behind a TLS-terminating reverse proxy.
+   Keep `FIGSA_BEHIND_TLS_PROXY=1` so secure cookies are used.
+8. Confirm the `/live` board only shows events that have publication enabled,
+   and review every event's **Public scoreboard** switch before launch.
+
+The GitHub Actions workflow runs the backend suite, frontend unit tests and
+build, and the Playwright suite on every push to `main` and every pull request.
+Use it as the release gate before deploying.
+
 For a real deployment use an ASGI server, for example:
 
 ```bat
@@ -164,31 +200,49 @@ for the Django admin (not the React app) need to be served separately after
 `collectstatic`, or fronted by a web server/WhiteNoise; the React build itself
 is served by the app.
 
-## Live scores
+## Live scores, periods and the public board
 
 Live matches are ordinary fixtures with the status set to **Live**. The score
 fields are required when a fixture is live (enter `0–0` when no score has been
-recorded yet), and the optional clock/period field accepts sport-neutral text
-such as `35'`, `Half-time` or `Set 2`.
+recorded yet), and the optional clock accepts sport-neutral text such as `35'`
+or `Half-time`.
 
 1. Open **Scores and results** and add or edit a fixture.
-2. Enter both scores, optionally add a clock or period, and set the status to
-   **Live**.
-3. The live scoreboard at the top of the page, and the board on the event page,
-   update every 15 seconds while visible. Use **Pause** to stop polling and
-   **Refresh** to update immediately.
-4. Set the status to **Completed** when the final score is known. The result
+2. Choose a **scoring method**:
+   - **Single total** for goals, points or runs. Optional period scores must add
+     up to the match totals.
+   - **Sets / periods won** for sports such as volleyball, tennis or squash. Add
+     each set/quarter/inning; the match total is the number of periods won.
+3. Enter the scores, optionally add the clock, and set the status to **Live**.
+4. The live scoreboard at the top of the page, the event page and the public
+   board update every 15 seconds while visible. Use **Pause** to stop polling
+   and **Refresh** to update immediately.
+5. Set the status to **Completed** when the final score is known. The result
    then moves to standings and latest results.
 
-The board only shows team and fixture information; no member or player personal
-data is exposed. Access still requires an administrator sign-in, and provincial
-administrators only see matches for events in their own province. The demo seed
-command creates a clearly labelled **Live Scoreboard Demo** fixture.
+Period names are configurable (for example `Set`, `Quarter`, `Innings`), and the
+period breakdown appears under the overall score wherever the fixture is shown.
 
-Scores are recorded as whole numbers for each side. Sport-specific scoring
-formats (for example sets, overs, periods or official timing feeds) are not
-modelled; use the clock/period text to describe the current phase. No external
-score feed or public (unauthenticated) scoreboard is configured.
+### Public scoreboard (explicit opt-in)
+
+Each event has a **Public scoreboard** switch, off by default. When switched on,
+that event's fixtures, team names, scores, stages, venues and period breakdowns
+are published read-only at `/live` with **no sign-in**. No member or player
+records, contact details or identity numbers are included.
+
+- The public page polls `GET /api/public/live-scores/` (optionally filtered with
+  `?eventId=` and `?codeId=`). It is throttled to 60 requests per minute per
+  client and only returns matches belonging to events with publication enabled.
+- Turning the switch off removes the event from the public feed immediately.
+- The administrator board still requires sign-in, and provincial administrators
+  only see matches for events in their own province.
+- Results are provisional until the tournament office confirms them; correct a
+  score by editing the fixture.
+
+The demo seed command creates a clearly labelled **Live Scoreboard Demo** event
+with publication enabled, an aggregate live match with periods and a completed
+sets-based match. No external score-feed provider is configured because none was
+specified; live scores are entered by administrators.
 
 ## Configuration
 
@@ -209,11 +263,40 @@ Environment variables (all optional in development):
 ```bat
 python backend\manage.py test figsa
 npm run test:frontend
+npm run build
+npm run test:e2e
 ```
 
-The backend suite covers authentication, scoping, membership, codes, teams,
-players, payments, events, live scores, reports and administration. The
-frontend check runs the TypeScript compiler.
+- **Backend:** 48 Django tests covering authentication, scoping, membership,
+  codes, teams, players, payments, events, period scoring, the public
+  scoreboard, reports and administration.
+- **Frontend unit tests:** Vitest with React Testing Library and jsdom. They
+  cover the period breakdown, the authenticated and public live boards, the
+  public `/live` page and the public API request format.
+- **End-to-end:** Playwright runs the built app against a seeded demo database
+  and checks the public board, sign-in, the scores page and narrow-screen
+  layout on desktop, Android and iPhone-sized viewports.
+
+For the end-to-end suite locally, make sure the database is migrated and seeded,
+build the frontend, and install the browser once:
+
+```bat
+python backend\manage.py migrate
+python backend\manage.py seed_demo
+npm run build
+npm --prefix frontend exec playwright install chromium
+npm run test:e2e
+```
+
+Playwright starts `python backend/manage.py runserver 127.0.0.1:8000` itself
+unless a server is already running. Demo credentials are
+`super@figsa.local` / `FigsaDemo2026!`.
+
+GitHub Actions runs the workflow in `.github/workflows/ci.yml` on every push to
+`main` and every pull request: backend checks and tests, frontend typecheck,
+unit tests and production build, then the Playwright suite. The workflow also
+fails if a model change has no committed migration. Playwright reports and
+traces are uploaded when the end-to-end job fails.
 
 ## Privacy and security
 
@@ -260,9 +343,11 @@ backend/
   figsa/migrations/  schema and reference data (including provisional games)
   figsa/management/  seed_demo command
 frontend/
-  public/            placeholder brand assets, manifest, icons
-  src/               React app, pages, forms, styles
+  public/            brand assets, manifest, icons, robots.txt
+  src/               React app, pages, forms, styles and unit tests
+  e2e/               Playwright end-to-end tests
   dist/              production build (generated)
+.github/workflows/   CI: backend, frontend and end-to-end tests
 ```
 
 ## Licence and ownership

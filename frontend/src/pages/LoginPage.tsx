@@ -56,7 +56,7 @@ export function LoginPage({ setupRequired }: { setupRequired: boolean }) {
     <div className="auth-screen">
       <section className="auth-brand" aria-hidden="true">
         <div className="auth-brand-top">
-          <img src="/brand/figsa-mark.svg" alt="" />
+          <img src="/brand/figsa-logo.jpg" alt="" />
           <div>
             <strong>FIGSA</strong>
             <span>Federation of Indigenous Games South Africa</span>
@@ -79,7 +79,7 @@ export function LoginPage({ setupRequired }: { setupRequired: boolean }) {
       <section className="auth-panel">
         <div className="auth-form">
           <div className="auth-mark">
-            <img src="/brand/figsa-mark.svg" alt="" />
+            <img src="/brand/figsa-logo.jpg" alt="" />
             <div>
               <strong>FIGSA</strong>
               <span>Administration</span>

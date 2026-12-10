@@ -206,8 +206,19 @@ export interface GameEvent {
   endDate: string | null;
   status: string;
   description: string;
+  scoresPublic: boolean;
   matchCount: number;
   createdAt: string;
+}
+
+export type ScoringMode = "aggregate" | "sets";
+
+export interface MatchPeriod {
+  id: number;
+  label: string;
+  homeScore: number;
+  awayScore: number;
+  order: number;
 }
 
 export interface Match {
@@ -224,8 +235,11 @@ export interface Match {
   awayScore: number | null;
   playedAt: string | null;
   stage: string;
+  scoringMode: ScoringMode;
+  periodLabel: string;
   clock: string;
   status: string;
+  periods: MatchPeriod[];
   winner: string;
   createdAt: string;
   updatedAt: string | null;
@@ -245,8 +259,11 @@ export interface LiveMatch {
   awayScore: number | null;
   playedAt: string | null;
   stage: string;
+  scoringMode: ScoringMode;
+  periodLabel: string;
   clock: string;
   status: string;
+  periods: MatchPeriod[];
   updatedAt: string | null;
 }
 

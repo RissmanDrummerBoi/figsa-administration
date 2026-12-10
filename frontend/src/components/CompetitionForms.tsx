@@ -14,6 +14,10 @@ function fieldMessage(fields: Record<string, string | string[]>, key: string) {
   return Array.isArray(value) ? value[0] : value;
 }
 
+function readableMessage(value: unknown, fallback: string) {
+  return typeof value === "string" && value.trim() ? value : fallback;
+}
+
 function today() {
   const now = new Date();
   return new Date(now.getTime() - now.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
@@ -33,6 +37,8 @@ export const matchStatuses = [
   { value: "completed", label: "Completed" },
   { value: "cancelled", label: "Cancelled" },
 ];
+
+type PeriodRow = { label: string; homeScore: string; awayScore: string };
 
 /* ----------------------------------------------------------------- events */
 
@@ -61,6 +67,7 @@ export function EventFormModal({
     endDate: event?.endDate ?? "",
     status: event?.status ?? "planned",
     description: event?.description ?? "",
+    scoresPublic: event?.scoresPublic ?? false,
   });
 
   const isProvincial = admin?.role === "provincial";
@@ -84,6 +91,7 @@ export function EventFormModal({
       endDate: form.endDate || null,
       status: form.status,
       description: form.description.trim(),
+      scoresPublic: form.scoresPublic,
     };
     try {
       const saved = event ? await events.update(event.id, payload) : await events.create(payload);
@@ -207,6 +215,24 @@ export function EventFormModal({
               ))}
             </select>
           </Field>
+          <FormSection>Public scoreboard</FormSection>
+          <Field
+            label="Publication"
+            htmlFor="event-public"
+            className="span-2"
+            hint="When published, fixtures, team names and scores for this event appear on the public /live scoreboard without a sign-in. No member or player details are shown."
+            error={fieldMessage(fields, "scores_public")}
+          >
+            <label className="checkbox" style={{ paddingTop: 8 }}>
+              <input
+                id="event-public"
+                type="checkbox"
+                checked={form.scoresPublic}
+                onChange={(next) => setForm({ ...form, scoresPublic: next.target.checked })}
+              />
+              Show this event’s scores on the public scoreboard
+            </label>
+          </Field>
           <Field label="Description" htmlFor="event-description" className="span-2" error={fieldMessage(fields, "description")}>
             <textarea
               id="event-description"
@@ -250,9 +276,18 @@ export function MatchFormModal({
     awayScore: match?.awayScore === null || match?.awayScore === undefined ? "" : String(match.awayScore),
     playedAt: match?.playedAt ?? "",
     stage: match?.stage ?? "",
+    scoringMode: match?.scoringMode ?? "aggregate",
+    periodLabel: match?.periodLabel ?? "",
     clock: match?.clock ?? "",
     status: match?.status ?? "scheduled",
   });
+  const [periods, setPeriods] = useState<PeriodRow[]>(() =>
+    (match?.periods ?? []).map((period) => ({
+      label: period.label,
+      homeScore: String(period.homeScore),
+      awayScore: String(period.awayScore),
+    })),
+  );
 
   useEffect(() => {
     void events
@@ -300,11 +335,49 @@ export function MatchFormModal({
     });
   };
 
+  const periodTotals = useMemo(() => {
+    if (periods.length === 0) return null;
+    if (periods.some((period) => period.homeScore === "" || period.awayScore === "")) return null;
+    const rows = periods.map((period) => ({
+      home: Number(period.homeScore),
+      away: Number(period.awayScore),
+    }));
+    if (form.scoringMode === "sets") {
+      return {
+        home: rows.filter((row) => row.home > row.away).length,
+        away: rows.filter((row) => row.away > row.home).length,
+      };
+    }
+    return {
+      home: rows.reduce((sum, row) => sum + row.home, 0),
+      away: rows.reduce((sum, row) => sum + row.away, 0),
+    };
+  }, [periods, form.scoringMode]);
+
+  const updatePeriod = (index: number, key: keyof PeriodRow, value: string) => {
+    setPeriods((rows) =>
+      rows.map((row, rowIndex) => (rowIndex === index ? { ...row, [key]: value } : row)),
+    );
+  };
+
+  const addPeriod = () => {
+    const base = form.periodLabel.trim() || (form.scoringMode === "sets" ? "Set" : "Period");
+    setPeriods((rows) => [...rows, { label: `${base} ${rows.length + 1}`, homeScore: "", awayScore: "" }]);
+  };
+
   const submit = async (submitEvent: FormEvent) => {
     submitEvent.preventDefault();
-    setBusy(true);
     setError("");
     setFields({});
+    if (periods.some((period) => period.homeScore === "" || period.awayScore === "")) {
+      setError("Enter both scores for every period, or remove the incomplete row.");
+      return;
+    }
+    if (periods.some((period) => Number(period.homeScore) < 0 || Number(period.awayScore) < 0)) {
+      setError("Period scores cannot be negative. Remove the minus sign or delete the row.");
+      return;
+    }
+    setBusy(true);
     const payload = {
       event: Number(form.event),
       code: Number(form.code),
@@ -314,8 +387,17 @@ export function MatchFormModal({
       awayScore: form.awayScore === "" ? null : Number(form.awayScore),
       playedAt: form.playedAt || null,
       stage: form.stage.trim(),
+      scoringMode: form.scoringMode,
+      periodLabel: form.periodLabel.trim(),
       clock: form.clock.trim(),
       status: form.status,
+      periods: periods.map((period, index) => ({
+        label:
+          period.label.trim() ||
+          `${form.periodLabel.trim() || (form.scoringMode === "sets" ? "Set" : "Period")} ${index + 1}`,
+        homeScore: Number(period.homeScore),
+        awayScore: Number(period.awayScore),
+      })),
     };
     try {
       const saved = match ? await events.updateMatch(match.id, payload) : await events.createMatch(payload);
@@ -498,6 +580,131 @@ export function MatchFormModal({
               ))}
             </select>
           </Field>
+
+          <FormSection>Sport-specific scoring</FormSection>
+          <Field
+            label="Scoring method"
+            htmlFor="match-scoring-mode"
+            hint="Single total suits goals, points or runs. Sets / periods derives the match total from periods won."
+            error={fieldMessage(fields, "scoring_mode")}
+          >
+            <select
+              id="match-scoring-mode"
+              className="select"
+              value={form.scoringMode}
+              onChange={(next) =>
+                setForm((current) => ({
+                  ...current,
+                  scoringMode: next.target.value as "aggregate" | "sets",
+                  periodLabel:
+                    current.periodLabel ||
+                    (next.target.value === "sets" ? "Set" : "Period"),
+                }))
+              }
+            >
+              <option value="aggregate">Single total (goals, points, runs)</option>
+              <option value="sets">Sets / periods won</option>
+            </select>
+          </Field>
+          <Field
+            label="Period name"
+            htmlFor="match-period-label"
+            hint="Used for the next period added and shown above the breakdown."
+            error={fieldMessage(fields, "period_label")}
+          >
+            <input
+              id="match-period-label"
+              className="input"
+              maxLength={24}
+              value={form.periodLabel}
+              onChange={(next) => setForm((current) => ({ ...current, periodLabel: next.target.value }))}
+              placeholder="Set, Quarter, Innings"
+            />
+          </Field>
+          <div className="span-2 period-editor">
+            <div className="period-editor-head">
+              <span className="small strong">Period scores</span>
+              <span className="small muted">
+                {form.scoringMode === "sets"
+                  ? "Every period needs a winner; the match total is the number of periods won."
+                  : "The period scores must add up to the overall home and away totals."}
+              </span>
+            </div>
+            {periods.length === 0 && (
+              <p className="small muted">
+                Optional. Add a set, quarter, inning or other scoring period to show a breakdown on
+                the scoreboard and public board.
+              </p>
+            )}
+            {periods.map((period, index) => (
+              <div className="period-row" key={index}>
+                <input
+                  className="input"
+                  aria-label={`Period ${index + 1} name`}
+                  value={period.label}
+                  onChange={(next) => updatePeriod(index, "label", next.target.value)}
+                  placeholder={`${form.periodLabel || "Period"} ${index + 1}`}
+                />
+                <input
+                  className="input numeric"
+                  aria-label={`Period ${index + 1} home score`}
+                  type="number"
+                  min={0}
+                  value={period.homeScore}
+                  onChange={(next) => updatePeriod(index, "homeScore", next.target.value)}
+                  placeholder="Home"
+                />
+                <span className="muted" aria-hidden="true">
+                  –
+                </span>
+                <input
+                  className="input numeric"
+                  aria-label={`Period ${index + 1} away score`}
+                  type="number"
+                  min={0}
+                  value={period.awayScore}
+                  onChange={(next) => updatePeriod(index, "awayScore", next.target.value)}
+                  placeholder="Away"
+                />
+                <button
+                  className="btn btn-ghost btn-small"
+                  type="button"
+                  onClick={() => setPeriods((rows) => rows.filter((_, rowIndex) => rowIndex !== index))}
+                >
+                  Remove
+                </button>
+              </div>
+            ))}
+            {fieldMessage(fields, "periods") && (
+              <span className="field-error">
+                {readableMessage(
+                  fieldMessage(fields, "periods"),
+                  "Check the period scores and try again.",
+                )}
+              </span>
+            )}
+            <div className="field-row wrap" style={{ marginTop: 8 }}>
+              <button className="btn btn-secondary btn-small" type="button" onClick={addPeriod}>
+                + Add period
+              </button>
+              {periodTotals && (
+                <button
+                  className="btn btn-ghost btn-small"
+                  type="button"
+                  onClick={() =>
+                    setForm((current) => ({
+                      ...current,
+                      homeScore: String(periodTotals.home),
+                      awayScore: String(periodTotals.away),
+                    }))
+                  }
+                >
+                  Use {form.scoringMode === "sets" ? "periods won" : "period sum"} ({periodTotals.home}–
+                  {periodTotals.away})
+                </button>
+              )}
+            </div>
+          </div>
         </div>
       </form>
     </Modal>

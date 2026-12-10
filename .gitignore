@@ -18,6 +18,10 @@ frontend/dist/
 .pytest_cache/
 .coverage
 htmlcov/
+frontend/test-results/
+frontend/playwright-report/
+frontend/blob-report/
+frontend/playwright/.cache/
 
 # Local configuration and secrets
 .env

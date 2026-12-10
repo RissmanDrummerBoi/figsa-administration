@@ -1,9 +1,10 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
-import { events, formatDate } from "../api";
+import { events, formatDate, publicScores } from "../api";
 import { usePollingAsync } from "../hooks";
 import type { LiveMatch } from "../types";
 import { Icon } from "./Icon";
+import { PeriodBreakdown } from "./PeriodBreakdown";
 
 function timeOf(value: string | null): string {
   if (!value) return "—";
@@ -16,18 +17,28 @@ function scoreLine(match: LiveMatch) {
   return `${match.homeTeamName} ${match.homeScore ?? 0}, ${match.awayTeamName} ${match.awayScore ?? 0}`;
 }
 
-function MatchLink({ match }: { match: LiveMatch }) {
+function MatchLink({ match, publicBoard = false }: { match: LiveMatch; publicBoard?: boolean }) {
+  const title = (
+    <>
+      {match.homeTeamName} <span className="muted">v</span> {match.awayTeamName}
+    </>
+  );
   return (
     <li className="live-list-item">
       <div className="live-list-main">
-        <Link to={`/events/${match.event}`} className="live-list-title">
-          {match.homeTeamName} <span className="muted">v</span> {match.awayTeamName}
-        </Link>
+        {publicBoard ? (
+          <span className="live-list-title">{title}</span>
+        ) : (
+          <Link to={`/events/${match.event}`} className="live-list-title">
+            {title}
+          </Link>
+        )}
         <span className="live-list-meta">
           {match.eventName}
           {match.stage ? ` · ${match.stage}` : ""}
           {match.playedAt ? ` · ${formatDate(match.playedAt)}` : ""}
         </span>
+        <PeriodBreakdown periods={match.periods} label={`${match.homeTeamName} period scores`} />
       </div>
       <span className="live-list-score" aria-label={scoreLine(match)}>
         {match.homeScore ?? 0}–{match.awayScore ?? 0}
@@ -39,14 +50,16 @@ function MatchLink({ match }: { match: LiveMatch }) {
 export function LiveScoreboard({
   eventId,
   compact = false,
+  publicBoard = false,
 }: {
   eventId?: number;
   compact?: boolean;
+  publicBoard?: boolean;
 }) {
   const [paused, setPaused] = useState(false);
   const feed = usePollingAsync(
-    () => events.liveScores(eventId),
-    [eventId],
+    () => (publicBoard ? publicScores.live(eventId) : events.liveScores(eventId)),
+    [eventId, publicBoard],
     15000,
     !paused,
   );
@@ -117,8 +130,9 @@ export function LiveScoreboard({
             <div>
               <strong>No live matches</strong>
               <p className="small muted">
-                Open Scores and results, edit a fixture and set its status to Live. The scoreboard
-                updates automatically while this page is open.
+                {publicBoard
+                  ? "There are no published live matches right now. This board refreshes automatically, so check back during the tournament."
+                  : "Open Scores and results, edit a fixture and set its status to Live. The scoreboard updates automatically while this page is open."}
               </p>
             </div>
           </div>
@@ -134,9 +148,13 @@ export function LiveScoreboard({
                   </span>
                   <span className="live-clock">{match.clock || "In progress"}</span>
                 </div>
-                <Link to={`/events/${match.event}`} className="live-event">
-                  {match.eventName}
-                </Link>
+                {publicBoard ? (
+                  <span className="live-event">{match.eventName}</span>
+                ) : (
+                  <Link to={`/events/${match.event}`} className="live-event">
+                    {match.eventName}
+                  </Link>
+                )}
                 <div className="live-card-meta">
                   {[match.stage, match.codeName].filter(Boolean).join(" · ") || "Fixture"}
                 </div>
@@ -150,6 +168,10 @@ export function LiveScoreboard({
                     <span className="live-team-score">{match.awayScore ?? 0}</span>
                   </div>
                 </div>
+                <PeriodBreakdown
+                  periods={match.periods}
+                  label={`${match.homeTeamName} v ${match.awayTeamName} period scores`}
+                />
                 <div className="live-card-foot">
                   <span>{match.venue || match.provinceName || "Venue not recorded"}</span>
                   <span>Updated {timeOf(match.updatedAt)}</span>
@@ -166,7 +188,7 @@ export function LiveScoreboard({
                 <h3 id={`${headingId}-recent`}>Latest results</h3>
                 <ul className="live-list">
                   {data.recent.map((match) => (
-                    <MatchLink key={match.id} match={match} />
+                    <MatchLink key={match.id} match={match} publicBoard={publicBoard} />
                   ))}
                 </ul>
               </section>
@@ -176,7 +198,7 @@ export function LiveScoreboard({
                 <h3 id={`${headingId}-upcoming`}>Upcoming fixtures</h3>
                 <ul className="live-list">
                   {data.upcoming.map((match) => (
-                    <MatchLink key={match.id} match={match} />
+                    <MatchLink key={match.id} match={match} publicBoard={publicBoard} />
                   ))}
                 </ul>
               </section>

@@ -19,6 +19,7 @@ from .models import (
     DocumentSequence,
     Event,
     Match,
+    MatchPeriod,
     Member,
     Municipality,
     OrganisationSettings,
@@ -615,12 +616,26 @@ class PlayerSerializer(serializers.ModelSerializer):
 # ---------------------------------------------------------------------------
 
 
+class MatchPeriodSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = MatchPeriod
+        fields = ["id", "label", "home_score", "away_score", "order"]
+        read_only_fields = ["id"]
+        extra_kwargs = {
+            "label": {"required": True, "allow_blank": False},
+            "home_score": {"required": True},
+            "away_score": {"required": True},
+            "order": {"read_only": True},
+        }
+
+
 class MatchSerializer(serializers.ModelSerializer):
     home_team_name = serializers.CharField(source="home_team.name", read_only=True)
     away_team_name = serializers.CharField(source="away_team.name", read_only=True)
     code_name = serializers.CharField(source="code.name", read_only=True)
     event_name = serializers.CharField(source="event.name", read_only=True)
     winner = serializers.CharField(read_only=True)
+    periods = MatchPeriodSerializer(many=True, required=False)
 
     class Meta:
         model = Match
@@ -638,13 +653,92 @@ class MatchSerializer(serializers.ModelSerializer):
             "away_score",
             "played_at",
             "stage",
+            "scoring_mode",
+            "period_label",
             "clock",
             "status",
+            "periods",
             "winner",
             "created_at",
             "updated_at",
         ]
         read_only_fields = ["created_at", "updated_at"]
+
+    def _effective_periods(self, attrs):
+        if "periods" in self.initial_data:
+            return attrs.get("periods", [])
+        if self.instance is not None:
+            return [
+                {"home_score": period.home_score, "away_score": period.away_score}
+                for period in self.instance.periods.all()
+            ]
+        return []
+
+    def _save_periods(self, match, periods):
+        match.periods.all().delete()
+        MatchPeriod.objects.bulk_create(
+            [
+                MatchPeriod(
+                    match=match,
+                    label=period.get("label") or f"Period {index + 1}",
+                    home_score=period["home_score"],
+                    away_score=period["away_score"],
+                    order=index,
+                )
+                for index, period in enumerate(periods)
+            ]
+        )
+
+    @transaction.atomic
+    def create(self, validated_data):
+        periods = validated_data.pop("periods", [])
+        match = super().create(validated_data)
+        self._save_periods(match, periods)
+        return match
+
+    def _derive_totals(self, periods, scoring_mode):
+        if scoring_mode == Match.ScoringMode.SETS:
+            return (
+                sum(1 for period in periods if period["home_score"] > period["away_score"]),
+                sum(1 for period in periods if period["away_score"] > period["home_score"]),
+            )
+        return (
+            sum(period["home_score"] for period in periods),
+            sum(period["away_score"] for period in periods),
+        )
+
+    @transaction.atomic
+    def update(self, instance, validated_data):
+        periods = validated_data.pop("periods", None)
+        # Lock the row so derived totals come from the same period state that
+        # is committed with this save, even if another edit runs concurrently.
+        match = Match.objects.select_for_update().get(pk=instance.pk)
+        if periods is None:
+            stored = [
+                {"home_score": period.home_score, "away_score": period.away_score}
+                for period in match.periods.all()
+            ]
+            if stored:
+                scoring_mode = validated_data.get("scoring_mode", match.scoring_mode)
+                derived_home, derived_away = self._derive_totals(stored, scoring_mode)
+                explicit_home = "home_score" in self.initial_data and self.initial_data["home_score"] is not None
+                explicit_away = "away_score" in self.initial_data and self.initial_data["away_score"] is not None
+                if explicit_home and validated_data.get("home_score") != derived_home:
+                    raise serializers.ValidationError(
+                        {"home_score": f"Home total must equal the period scores ({derived_home})."}
+                    )
+                if explicit_away and validated_data.get("away_score") != derived_away:
+                    raise serializers.ValidationError(
+                        {"away_score": f"Away total must equal the period scores ({derived_away})."}
+                    )
+                if not explicit_home:
+                    validated_data["home_score"] = derived_home
+                if not explicit_away:
+                    validated_data["away_score"] = derived_away
+        match = super().update(match, validated_data)
+        if periods is not None:
+            self._save_periods(match, periods)
+        return match
 
     def validate(self, attrs):
         request = self.context["request"]
@@ -665,9 +759,55 @@ class MatchSerializer(serializers.ModelSerializer):
             errors["away_team"] = "Away team does not play the selected code."
         if home and away and home.code_id != away.code_id:
             errors["away_team"] = "Both teams must play the same code."
-        status = attrs.get("status", getattr(self.instance, "status", Match.Status.SCHEDULED))
+
+        scoring_mode = attrs.get(
+            "scoring_mode", getattr(self.instance, "scoring_mode", Match.ScoringMode.AGGREGATE)
+        )
         home_score = attrs.get("home_score", getattr(self.instance, "home_score", None))
         away_score = attrs.get("away_score", getattr(self.instance, "away_score", None))
+        periods = self._effective_periods(attrs)
+        if periods:
+            incomplete = [
+                index + 1
+                for index, period in enumerate(periods)
+                if period.get("home_score") is None or period.get("away_score") is None
+            ]
+            if incomplete:
+                row_list = ", ".join(str(index) for index in incomplete)
+                errors["periods"] = f"Enter both scores for every period. Missing scores in period {row_list}."
+        if periods and "periods" not in errors:
+            if scoring_mode == Match.ScoringMode.SETS:
+                drawn = [
+                    period.get("label") or f"Period {index + 1}"
+                    for index, period in enumerate(periods)
+                    if period["home_score"] == period["away_score"]
+                ]
+                if drawn:
+                    errors["periods"] = (
+                        "In sets mode every period needs a winner. "
+                        f"Remove the draw from {', '.join(drawn)}."
+                    )
+                derived_home = sum(1 for period in periods if period["home_score"] > period["away_score"])
+                derived_away = sum(1 for period in periods if period["away_score"] > period["home_score"])
+            else:
+                derived_home = sum(period["home_score"] for period in periods)
+                derived_away = sum(period["away_score"] for period in periods)
+            # Only totals explicitly submitted in this request are checked
+            # against the periods; omitted totals are derived from them.
+            if "home_score" in attrs and home_score is not None and home_score != derived_home:
+                errors["home_score"] = (
+                    f"Home total must equal the period scores ({derived_home})."
+                )
+            if "away_score" in attrs and away_score is not None and away_score != derived_away:
+                errors["away_score"] = (
+                    f"Away total must equal the period scores ({derived_away})."
+                )
+            if "home_score" not in attrs or home_score is None:
+                attrs["home_score"] = home_score = derived_home
+            if "away_score" not in attrs or away_score is None:
+                attrs["away_score"] = away_score = derived_away
+
+        status = attrs.get("status", getattr(self.instance, "status", Match.Status.SCHEDULED))
         if status in (Match.Status.LIVE, Match.Status.COMPLETED) and (home_score is None or away_score is None):
             if status == Match.Status.LIVE:
                 errors["status"] = "Enter both scores before starting a live match (use 0–0 if no score yet)."
@@ -686,6 +826,7 @@ class LiveMatchSerializer(serializers.ModelSerializer):
     code_name = serializers.CharField(source="code.name", read_only=True)
     home_team_name = serializers.CharField(source="home_team.name", read_only=True)
     away_team_name = serializers.CharField(source="away_team.name", read_only=True)
+    periods = MatchPeriodSerializer(many=True, read_only=True)
 
     class Meta:
         model = Match
@@ -703,8 +844,11 @@ class LiveMatchSerializer(serializers.ModelSerializer):
             "away_score",
             "played_at",
             "stage",
+            "scoring_mode",
+            "period_label",
             "clock",
             "status",
+            "periods",
             "updated_at",
         ]
 
@@ -728,6 +872,7 @@ class EventSerializer(serializers.ModelSerializer):
             "end_date",
             "status",
             "description",
+            "scores_public",
             "match_count",
             "created_at",
         ]

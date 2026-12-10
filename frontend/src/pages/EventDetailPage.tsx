@@ -9,6 +9,7 @@ import { PageHeader } from "../components/PageHeader";
 import { ErrorState, LoadingScreen } from "../components/State";
 import { StatusPill } from "../components/Status";
 import { LiveScoreboard } from "../components/LiveScoreboard";
+import { PeriodBreakdown } from "../components/PeriodBreakdown";
 import { usePollingAsync } from "../hooks";
 import { useToast } from "../toast";
 import type { Match } from "../types";
@@ -164,6 +165,18 @@ export function EventDetailPage() {
                 </dd>
               </div>
               <div className="detail-item">
+                <dt>Public scoreboard</dt>
+                <dd>
+                  {event.scoresPublic ? (
+                    <>
+                      Published · <Link to="/live">open live board</Link>
+                    </>
+                  ) : (
+                    "Not published"
+                  )}
+                </dd>
+              </div>
+              <div className="detail-item">
                 <dt>Start date</dt>
                 <dd>{formatDate(event.startDate)}</dd>
               </div>
@@ -218,7 +231,10 @@ export function EventDetailPage() {
                       <td>{match.stage || "—"}</td>
                       <td className="cell-title">{match.homeTeamName}</td>
                       <td className="numeric strong">
-                        {match.homeScore ?? "—"} : {match.awayScore ?? "—"}
+                        <div>
+                          {match.homeScore ?? "—"} : {match.awayScore ?? "—"}
+                        </div>
+                        <PeriodBreakdown periods={match.periods} />
                       </td>
                       <td className="cell-title">{match.awayTeamName}</td>
                       <td>{formatDate(match.playedAt)}</td>

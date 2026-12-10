@@ -355,6 +355,13 @@ class Event(models.Model):
     end_date = models.DateField(null=True, blank=True)
     status = models.CharField(max_length=20, choices=Status.choices, default=Status.PLANNED)
     description = models.TextField(blank=True, default="")
+    scores_public = models.BooleanField(
+        default=False,
+        help_text=(
+            "Show this event's live, recent and upcoming scores on the public "
+            "scoreboard without requiring a sign-in."
+        ),
+    )
     created_by = models.ForeignKey(
         settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="events_created"
     )
@@ -374,6 +381,10 @@ class Match(models.Model):
         COMPLETED = "completed", "Completed"
         CANCELLED = "cancelled", "Cancelled"
 
+    class ScoringMode(models.TextChoices):
+        AGGREGATE = "aggregate", "Single total"
+        SETS = "sets", "Sets / periods"
+
     event = models.ForeignKey(Event, on_delete=models.CASCADE, related_name="matches")
     code = models.ForeignKey(SportingCode, on_delete=models.PROTECT, related_name="matches")
     home_team = models.ForeignKey(Team, on_delete=models.PROTECT, related_name="home_matches")
@@ -382,6 +393,21 @@ class Match(models.Model):
     away_score = models.PositiveIntegerField(null=True, blank=True)
     played_at = models.DateField(null=True, blank=True)
     stage = models.CharField(max_length=80, blank=True, default="")
+    scoring_mode = models.CharField(
+        max_length=20,
+        choices=ScoringMode.choices,
+        default=ScoringMode.AGGREGATE,
+        help_text=(
+            "Aggregate keeps home/away scores as the overall total. Sets derives "
+            "the totals from the number of periods won."
+        ),
+    )
+    period_label = models.CharField(
+        max_length=24,
+        blank=True,
+        default="",
+        help_text="Optional name for a scoring period, for example Set, Innings or Quarter.",
+    )
     clock = models.CharField(
         max_length=24,
         blank=True,
@@ -411,6 +437,25 @@ class Match(models.Model):
         if self.home_score == self.away_score:
             return "draw"
         return self.home_team_id if self.home_score > self.away_score else self.away_team_id
+
+
+class MatchPeriod(models.Model):
+    """One set, inning, quarter or other scoring period within a match."""
+
+    match = models.ForeignKey(Match, on_delete=models.CASCADE, related_name="periods")
+    label = models.CharField(max_length=32, help_text="For example Set 1, Innings 2 or Q3.")
+    home_score = models.PositiveIntegerField()
+    away_score = models.PositiveIntegerField()
+    order = models.PositiveSmallIntegerField(default=0)
+
+    class Meta:
+        ordering = ["order", "id"]
+        constraints = [
+            models.UniqueConstraint(fields=["match", "order"], name="unique_match_period_order"),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.label}: {self.home_score}-{self.away_score}"
 
 
 # ---------------------------------------------------------------------------

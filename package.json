@@ -7,7 +7,9 @@
     "install:frontend": "npm --prefix frontend install",
     "dev": "npm --prefix frontend run dev",
     "build": "npm --prefix frontend run build",
-    "test:frontend": "npm --prefix frontend run typecheck",
+    "test:frontend": "npm --prefix frontend run test",
+    "test:frontend:watch": "npm --prefix frontend run test:watch",
+    "test:e2e": "npm --prefix frontend run test:e2e",
     "test:backend": "python backend/manage.py test figsa",
     "migrate": "python backend/manage.py migrate",
     "seed:demo": "python backend/manage.py seed_demo"
