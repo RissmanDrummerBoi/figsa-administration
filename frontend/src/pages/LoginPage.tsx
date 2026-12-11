@@ -1,5 +1,6 @@
 import { useState } from "react";
 import type { FormEvent } from "react";
+import { Link } from "react-router-dom";
 import { ApiError } from "../api";
 import { useAuth } from "../auth";
 import { Field } from "../components/Field";
@@ -189,6 +190,11 @@ export function LoginPage({ setupRequired }: { setupRequired: boolean }) {
               )}
             </div>
           )}
+          <div className="auth-foot">
+            <Link className="btn btn-secondary btn-small" to="/register">
+              Register or check a player, team or organisation profile
+            </Link>
+          </div>
           {setupRequired && (
             <div className="auth-foot">
               This first-run screen is only available while no administrator accounts exist.

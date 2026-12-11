@@ -21,6 +21,9 @@ export interface PublicSettings {
   abbreviation: string;
   membershipFeeCents: number;
   membershipTermMonths: number;
+  playerRegistrationFeeCents: number;
+  teamRegistrationFeeCents: number;
+  organisationRegistrationFeeCents: number;
   supportEmail: string;
   supportPhone: string;
 }
@@ -192,6 +195,64 @@ export interface Player {
   feeState: FeeState;
   payments: PaymentBrief[];
   createdAt: string;
+}
+
+export type RegistrationKind = "player" | "team" | "organisation";
+export type RegistrationStatus = "pending" | "active" | "inactive" | "rejected";
+export type RegistrationLevel =
+  | ""
+  | "national"
+  | "provincial"
+  | "districts"
+  | "municipality"
+  | "cluster"
+  | "local"
+  | "village"
+  | "admin_level";
+
+export interface PublicRegistrationProfile {
+  reference: string;
+  kind: RegistrationKind;
+  kindLabel: string;
+  displayName: string;
+  status: RegistrationStatus;
+  statusLabel: string;
+  active: boolean;
+  level: RegistrationLevel;
+  levelLabel: string;
+  provinceName: string;
+  codeName: string;
+  feeCents: number | null;
+  createdAt: string;
+  reviewedAt: string | null;
+}
+
+export interface Registration extends PublicRegistrationProfile {
+  id: number;
+  firstName: string;
+  lastName: string;
+  teamName: string;
+  organisationName: string;
+  email: string;
+  phone: string;
+  province: number;
+  district: number | null;
+  districtName: string;
+  municipality: number | null;
+  municipalityName: string;
+  code: number | null;
+  notes: string;
+  reviewNotes: string;
+  reviewedBy: number | null;
+  reviewedByName: string;
+  updatedAt: string;
+}
+
+export interface PublicReferenceData {
+  provinces: Array<{ id: number; name: string }>;
+  districts: Array<{ id: number; name: string; provinceId: number }>;
+  municipalities: Array<{ id: number; name: string; districtId: number }>;
+  codes: Array<{ id: number; name: string }>;
 }
 
 export interface GameEvent {

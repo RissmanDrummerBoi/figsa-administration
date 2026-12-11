@@ -17,7 +17,10 @@ import type {
   Payment,
   Player,
   Province,
+  PublicReferenceData,
+  PublicRegistrationProfile,
   ReceiptResponse,
+  Registration,
   RevenueReport,
   SessionResponse,
   Settings,
@@ -230,6 +233,16 @@ export const players = {
 export const publicScores = {
   live: (eventId?: number) =>
     api.get<LiveScores>("/public/live-scores", eventId ? { eventId } : undefined),
+};
+
+export const registrations = {
+  reference: () => api.get<PublicReferenceData>("/public/reference"),
+  create: (body: unknown) => api.post<PublicRegistrationProfile>("/public/registrations", body),
+  lookup: (reference: string, contact: string) =>
+    api.post<PublicRegistrationProfile>("/public/registrations/lookup", { reference, contact }),
+  list: (params?: Query) => api.get<Paginated<Registration>>("/registrations", params),
+  update: (id: number, body: unknown) => api.patch<Registration>(`/registrations/${id}`, body),
+  remove: (id: number) => api.delete(`/registrations/${id}`),
 };
 
 export const events = {

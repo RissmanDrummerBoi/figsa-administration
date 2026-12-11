@@ -20,6 +20,7 @@ from .models import (
     Payment,
     Player,
     Province,
+    Registration,
     SportingCode,
     Team,
     User,
@@ -390,6 +391,30 @@ class CodeTeamPlayerTests(BaseTestCase):
         self.assertEqual(payment.status_code, 201)
         refreshed = self.client.get(f"/api/players/{player.data['id']}/").data
         self.assertEqual(refreshed["fee_state"], "partial")
+
+    def test_fees_fall_back_to_standard_registration_prices(self):
+        blank = SportingCode.objects.create(name="Blank", slug="blank")
+        registration = CodeRegistration.objects.create(code=blank, province=self.gauteng)
+        self.assertEqual(registration.resolved_fee("affiliation"), 1000000)
+        self.assertEqual(registration.resolved_fee("team"), 100000)
+        self.assertEqual(registration.resolved_fee("player"), 10000)
+
+        self.as_gauteng()
+        team = self.client.post(
+            "/api/teams/",
+            {"name": "Standard Team", "code": blank.id},
+            format="json",
+        )
+        self.assertEqual(team.status_code, 201, team.data)
+        self.assertEqual(team.data["fee_cents"], 100000)
+
+        player = self.client.post(
+            "/api/players/",
+            {"team": team.data["id"], "first_name": "Standard", "last_name": "Player", "date_of_birth": "2000-01-01"},
+            format="json",
+        )
+        self.assertEqual(player.status_code, 201, player.data)
+        self.assertEqual(player.data["fee_cents"], 10000)
 
     def test_team_requires_code_registered_in_province(self):
         lonely = SportingCode.objects.create(name="Khokho", slug="khokho", team_fee_cents=5000)
@@ -924,6 +949,27 @@ class AdminAndSettingsTests(BaseTestCase):
         self.assertEqual(response.data["membership_fee_cents"], 2000)
         self.assertEqual(response.json()["membershipFeeCents"], 2000)
 
+    def test_standard_registration_fees_are_configurable(self):
+        self.as_super()
+        response = self.client.get("/api/settings/")
+        self.assertEqual(response.data["player_registration_fee_cents"], 10000)
+        self.assertEqual(response.data["team_registration_fee_cents"], 100000)
+        self.assertEqual(response.data["organisation_registration_fee_cents"], 1000000)
+
+        updated = self.client.put(
+            "/api/settings/",
+            {
+                "player_registration_fee_cents": 12000,
+                "team_registration_fee_cents": 120000,
+                "organisation_registration_fee_cents": 1200000,
+            },
+            format="json",
+        )
+        self.assertEqual(updated.status_code, 200, updated.data)
+        self.assertEqual(updated.json()["playerRegistrationFeeCents"], 12000)
+        self.assertEqual(updated.data["team_registration_fee_cents"], 120000)
+        self.assertEqual(updated.data["organisation_registration_fee_cents"], 1200000)
+
     def test_provincial_cannot_change_settings(self):
         self.as_gauteng()
         response = self.client.put("/api/settings/", {"org_name": "Hacked"}, format="json")
@@ -934,6 +980,210 @@ class AdminAndSettingsTests(BaseTestCase):
         self.assertEqual(self.client.get("/api/audit/").status_code, 403)
         self.as_super()
         self.assertEqual(self.client.get("/api/audit/").status_code, 200)
+
+
+class PublicRegistrationTests(BaseTestCase):
+    def payload(self, **overrides):
+        data = {
+            "kind": "player",
+            "first_name": "Sipho",
+            "last_name": "Dlamini",
+            "email": "sipho@example.com",
+            "phone": "0821234567",
+            "province": self.gauteng.id,
+            "code": self.code.id,
+            "notes": "",
+        }
+        data.update(overrides)
+        return data
+
+    def create_profile(self, **overrides):
+        response = self.client.post("/api/public/registrations/", self.payload(**overrides), format="json")
+        self.assertEqual(response.status_code, 201, response.data)
+        return response.data
+
+    def test_reference_data_is_public_and_hides_inactive_codes(self):
+        inactive = SportingCode.objects.create(name="Hidden Code", slug="hidden-code", active=False)
+        district = District.objects.create(name="Reference District", province=self.gauteng)
+        Municipality.objects.create(name="Reference Municipality", district=district)
+
+        response = self.client.get("/api/public/reference/")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(response.data["provinces"])
+        self.assertTrue(response.data["codes"])
+        self.assertNotIn(inactive.id, [code["id"] for code in response.data["codes"]])
+        self.assertEqual(response.data["districts"][0]["provinceId"], self.gauteng.id)
+        self.assertEqual(response.data["municipalities"][0]["districtId"], district.id)
+
+    def test_player_registration_snapshots_standard_fee_and_starts_pending(self):
+        profile = self.create_profile(code=None)
+
+        self.assertRegex(profile["reference"], r"^FIG-\d{4}-[A-Z0-9]{6}$")
+        self.assertEqual(profile["status"], "pending")
+        self.assertFalse(profile["active"])
+        self.assertEqual(profile["level"], "")
+        self.assertEqual(profile["fee_cents"], 10000)
+        self.assertEqual(profile["display_name"], "Sipho Dlamini")
+
+    def test_team_and_organisation_registrations_use_their_own_fees(self):
+        team = self.create_profile(kind="team", team_name="Soweto Stars", code=None)
+        organisation = self.create_profile(
+            kind="organisation", organisation_name="Gauteng Indigenous Games", code=None
+        )
+
+        self.assertEqual(team["fee_cents"], 100000)
+        self.assertEqual(team["display_name"], "Soweto Stars")
+        self.assertEqual(organisation["fee_cents"], 1000000)
+        self.assertEqual(organisation["display_name"], "Gauteng Indigenous Games")
+
+    def test_registration_fee_uses_code_and_provincial_overrides(self):
+        national = SportingCode.objects.create(
+            name="National Fee Code", slug="national-fee-code", player_fee_cents=12000
+        )
+        national_fee = self.create_profile(code=national.id)
+
+        CodeRegistration.objects.create(
+            code=national, province=self.gauteng, player_fee_cents=15000
+        )
+        override_fee = self.create_profile(code=national.id, email="override@example.com")
+
+        plain = SportingCode.objects.create(name="Plain Code", slug="plain-code")
+        standard_fee = self.create_profile(code=plain.id, email="plain@example.com")
+
+        self.assertEqual(national_fee["fee_cents"], 12000)
+        self.assertEqual(override_fee["fee_cents"], 15000)
+        self.assertEqual(standard_fee["fee_cents"], 10000)
+
+    def test_team_and_organisation_require_a_name(self):
+        team = self.client.post(
+            "/api/public/registrations/", self.payload(kind="team"), format="json"
+        )
+        organisation = self.client.post(
+            "/api/public/registrations/", self.payload(kind="organisation"), format="json"
+        )
+
+        self.assertEqual(team.status_code, 400)
+        self.assertIn("team_name", team.data["fields"])
+        self.assertEqual(organisation.status_code, 400)
+        self.assertIn("organisation_name", organisation.data["fields"])
+
+    def test_contact_details_and_known_geography_are_required(self):
+        no_contact = self.client.post(
+            "/api/public/registrations/", self.payload(email="", phone=""), format="json"
+        )
+        wrong_district = District.objects.create(name="Wrong District", province=self.limpopo)
+        mismatch = self.client.post(
+            "/api/public/registrations/",
+            self.payload(district=wrong_district.id),
+            format="json",
+        )
+        inactive_code = SportingCode.objects.create(name="Inactive", slug="inactive", active=False)
+        inactive = self.client.post(
+            "/api/public/registrations/", self.payload(code=inactive_code.id), format="json"
+        )
+
+        self.assertEqual(no_contact.status_code, 400)
+        self.assertIn("email", no_contact.data["fields"])
+        self.assertEqual(mismatch.status_code, 400)
+        self.assertIn("district", mismatch.data["fields"])
+        self.assertEqual(inactive.status_code, 400)
+        self.assertIn("code", inactive.data["fields"])
+
+    def test_public_form_cannot_self_activate_or_set_a_level(self):
+        profile = self.create_profile(status="active", level="national")
+
+        self.assertEqual(profile["status"], "pending")
+        self.assertEqual(profile["level"], "")
+
+    def test_lookup_requires_the_reference_and_matching_contact(self):
+        profile = self.create_profile()
+        reference = profile["reference"]
+
+        wrong = self.client.post(
+            "/api/public/registrations/lookup/",
+            {"reference": reference, "contact": "someone@example.com"},
+            format="json",
+        )
+        by_email = self.client.post(
+            "/api/public/registrations/lookup/",
+            {"reference": reference.lower(), "contact": "SIPHO@EXAMPLE.COM"},
+            format="json",
+        )
+        by_phone = self.client.post(
+            "/api/public/registrations/lookup/",
+            {"reference": reference, "contact": "082 123 4567"},
+            format="json",
+        )
+
+        self.assertEqual(wrong.status_code, 404)
+        self.assertEqual(by_email.status_code, 200)
+        self.assertEqual(by_email.data["reference"], reference)
+        self.assertEqual(by_phone.status_code, 200)
+
+    def test_public_lookup_does_not_expose_personal_details(self):
+        profile = self.create_profile()
+        response = self.client.post(
+            "/api/public/registrations/lookup/",
+            {"reference": profile["reference"], "contact": "sipho@example.com"},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 200)
+        for field in ("email", "phone", "first_name", "last_name", "notes"):
+            self.assertNotIn(field, response.data)
+
+    def test_administrator_review_activates_and_assigns_level(self):
+        profile = self.create_profile()
+        registration = Registration.objects.get(reference=profile["reference"])
+        self.as_gauteng()
+
+        response = self.client.patch(
+            f"/api/registrations/{registration.id}/",
+            {"status": "active", "level": "provincial", "review_notes": "Verified documents."},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 200, response.data)
+        registration.refresh_from_db()
+        self.assertEqual(registration.status, Registration.Status.ACTIVE)
+        self.assertEqual(registration.level, Registration.Level.PROVINCIAL)
+        self.assertEqual(registration.reviewed_by, self.gauteng_admin)
+        self.assertIsNotNone(registration.reviewed_at)
+
+        lookup = self.client.post(
+            "/api/public/registrations/lookup/",
+            {"reference": profile["reference"], "contact": "sipho@example.com"},
+            format="json",
+        )
+        self.assertTrue(lookup.data["active"])
+        self.assertEqual(lookup.data["level_label"], "Provincial")
+        self.assertEqual(lookup.data["status_label"], "Active")
+
+    def test_registration_profiles_are_scoped_to_the_administrators_province(self):
+        gauteng = self.create_profile()
+        limpopo = self.create_profile(province=self.limpopo.id, email="limpopo@example.com")
+
+        self.as_gauteng()
+        gauteng_rows = self.client.get("/api/registrations/")
+        self.as_limpopo()
+        limpopo_rows = self.client.get("/api/registrations/")
+        self.as_super()
+        all_rows = self.client.get("/api/registrations/")
+
+        self.assertEqual(gauteng_rows.status_code, 200)
+        self.assertEqual(
+            [row["reference"] for row in gauteng_rows.data["results"]], [gauteng["reference"]]
+        )
+        self.assertEqual(
+            [row["reference"] for row in limpopo_rows.data["results"]], [limpopo["reference"]]
+        )
+        self.assertEqual(all_rows.data["count"], 2)
+
+    def test_public_registration_requires_an_administrator_to_list_profiles(self):
+        self.create_profile()
+        response = self.client.get("/api/registrations/")
+        self.assertEqual(response.status_code, 403)
 
 
 class ReportingTests(BaseTestCase):

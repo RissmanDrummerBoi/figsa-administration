@@ -26,6 +26,7 @@ from .models import (
     Payment,
     Player,
     Province,
+    Registration,
     SportingCode,
     Team,
     User,
@@ -109,7 +110,10 @@ def resolve_fee(code: SportingCode, province: Province, field: str) -> int | Non
     registration = CodeRegistration.objects.filter(code=code, province=province, active=True).first()
     if registration:
         return registration.resolved_fee(field)
-    return getattr(code, f"{field}_fee_cents")
+    value = getattr(code, f"{field}_fee_cents")
+    if value is not None:
+        return value
+    return OrganisationSettings.load().standard_fee(field)
 
 
 # ---------------------------------------------------------------------------
@@ -612,6 +616,200 @@ class PlayerSerializer(serializers.ModelSerializer):
 
 
 # ---------------------------------------------------------------------------
+# Public registration profiles
+# ---------------------------------------------------------------------------
+
+
+class PublicRegistrationCreateSerializer(serializers.ModelSerializer):
+    """Validates a public player, team or organisation registration."""
+
+    class Meta:
+        model = Registration
+        fields = [
+            "kind",
+            "first_name",
+            "last_name",
+            "team_name",
+            "organisation_name",
+            "email",
+            "phone",
+            "province",
+            "district",
+            "municipality",
+            "code",
+            "notes",
+        ]
+
+    def validate(self, attrs):
+        kind = attrs.get("kind")
+        first_name = (attrs.get("first_name") or "").strip()
+        last_name = (attrs.get("last_name") or "").strip()
+        team_name = (attrs.get("team_name") or "").strip()
+        organisation_name = (attrs.get("organisation_name") or "").strip()
+        email = (attrs.get("email") or "").strip()
+        phone = (attrs.get("phone") or "").strip()
+
+        errors = {}
+        if not first_name:
+            errors["first_name"] = "A first name is required."
+        if not last_name:
+            errors["last_name"] = "A surname is required."
+        if kind == Registration.Kind.TEAM and not team_name:
+            errors["team_name"] = "A team name is required."
+        if kind == Registration.Kind.ORGANISATION and not organisation_name:
+            errors["organisation_name"] = "An organisation name is required."
+        if not email and not phone:
+            errors["email"] = "Provide an email address or a phone number."
+        if errors:
+            raise serializers.ValidationError(errors)
+
+        check_geography(attrs)
+        code = attrs.get("code")
+        if code is not None and not code.active:
+            raise serializers.ValidationError({"code": "That sporting code is not active."})
+
+        attrs["first_name"] = first_name
+        attrs["last_name"] = last_name
+        attrs["team_name"] = team_name
+        attrs["organisation_name"] = organisation_name
+        attrs["email"] = email.lower()
+        attrs["phone"] = phone
+        return attrs
+
+    def create(self, validated_data):
+        fee_field = {
+            Registration.Kind.PLAYER: "player",
+            Registration.Kind.TEAM: "team",
+            Registration.Kind.ORGANISATION: "affiliation",
+        }[validated_data["kind"]]
+        code = validated_data.get("code")
+        if code is not None:
+            # Provincial override, then the national code fee, then the
+            # standard registration fee.
+            validated_data["fee_cents"] = resolve_fee(code, validated_data["province"], fee_field)
+        else:
+            validated_data["fee_cents"] = OrganisationSettings.load().standard_fee(fee_field)
+        return super().create(validated_data)
+
+
+class PublicRegistrationStatusSerializer(serializers.ModelSerializer):
+    display_name = serializers.CharField(read_only=True)
+    kind_label = serializers.CharField(source="get_kind_display", read_only=True)
+    status_label = serializers.CharField(source="get_status_display", read_only=True)
+    level_label = serializers.CharField(source="get_level_display", read_only=True)
+    province_name = serializers.CharField(source="province.name", read_only=True)
+    code_name = serializers.CharField(source="code.name", read_only=True, default="")
+    active = serializers.BooleanField(source="is_active", read_only=True)
+
+    class Meta:
+        model = Registration
+        fields = [
+            "reference",
+            "kind",
+            "kind_label",
+            "display_name",
+            "status",
+            "status_label",
+            "active",
+            "level",
+            "level_label",
+            "province_name",
+            "code_name",
+            "fee_cents",
+            "created_at",
+            "reviewed_at",
+        ]
+
+
+class RegistrationSerializer(serializers.ModelSerializer):
+    """Administrator view of a public registration profile."""
+
+    display_name = serializers.CharField(read_only=True)
+    kind_label = serializers.CharField(source="get_kind_display", read_only=True)
+    status_label = serializers.CharField(source="get_status_display", read_only=True)
+    level_label = serializers.CharField(source="get_level_display", read_only=True)
+    province_name = serializers.CharField(source="province.name", read_only=True)
+    district_name = serializers.CharField(source="district.name", read_only=True, default="")
+    municipality_name = serializers.CharField(source="municipality.name", read_only=True, default="")
+    code_name = serializers.CharField(source="code.name", read_only=True, default="")
+    reviewed_by_name = serializers.CharField(source="reviewed_by.name", read_only=True, default="")
+    active = serializers.BooleanField(source="is_active", read_only=True)
+
+    class Meta:
+        model = Registration
+        fields = [
+            "id",
+            "reference",
+            "kind",
+            "kind_label",
+            "display_name",
+            "first_name",
+            "last_name",
+            "team_name",
+            "organisation_name",
+            "email",
+            "phone",
+            "province",
+            "province_name",
+            "district",
+            "district_name",
+            "municipality",
+            "municipality_name",
+            "code",
+            "code_name",
+            "level",
+            "level_label",
+            "status",
+            "status_label",
+            "active",
+            "fee_cents",
+            "notes",
+            "review_notes",
+            "reviewed_by",
+            "reviewed_by_name",
+            "reviewed_at",
+            "created_at",
+            "updated_at",
+        ]
+        read_only_fields = [
+            "id",
+            "reference",
+            "kind",
+            "first_name",
+            "last_name",
+            "team_name",
+            "organisation_name",
+            "email",
+            "phone",
+            "province",
+            "district",
+            "municipality",
+            "code",
+            "fee_cents",
+            "notes",
+            "reviewed_by",
+            "reviewed_at",
+            "created_at",
+            "updated_at",
+        ]
+
+    def update(self, instance, validated_data):
+        previous_status = instance.status
+        previous_level = instance.level
+        instance = super().update(instance, validated_data)
+        if instance.status != previous_status or instance.level != previous_level:
+            request = self.context.get("request")
+            if instance.status == Registration.Status.PENDING:
+                instance.reviewed_by = None
+                instance.reviewed_at = None
+            else:
+                instance.reviewed_by = getattr(request, "user", None)
+                instance.reviewed_at = timezone.now()
+            instance.save(update_fields=["reviewed_by", "reviewed_at"])
+        return instance
+
+
+# ---------------------------------------------------------------------------
 # Events and results
 # ---------------------------------------------------------------------------
 
@@ -1107,6 +1305,9 @@ class SettingsSerializer(serializers.ModelSerializer):
             "abbreviation",
             "membership_fee_cents",
             "membership_term_months",
+            "player_registration_fee_cents",
+            "team_registration_fee_cents",
+            "organisation_registration_fee_cents",
             "support_email",
             "support_phone",
             "updated_at",
@@ -1114,8 +1315,9 @@ class SettingsSerializer(serializers.ModelSerializer):
         read_only_fields = ["membership_fee_cents", "membership_term_months", "updated_at"]
 
     def update(self, instance, validated_data):
-        # The R20 fee and 12-month term are confirmed organisation policy and
-        # are intentionally not editable through the API.
+        # The R20 membership fee and 12-month term are confirmed organisation
+        # policy and are intentionally not editable through the API. The
+        # standard registration fees are configurable by the Super Administrator.
         validated_data.pop("membership_fee_cents", None)
         validated_data.pop("membership_term_months", None)
         return super().update(instance, validated_data)

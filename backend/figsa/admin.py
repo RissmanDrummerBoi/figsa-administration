@@ -17,6 +17,7 @@ from .models import (
     Payment,
     Player,
     Province,
+    Registration,
     SportingCode,
     Team,
     User,
@@ -77,6 +78,39 @@ class SportingCodeAdmin(admin.ModelAdmin):
 class CodeRegistrationAdmin(admin.ModelAdmin):
     list_display = ("code", "province", "active", "registered_at")
     list_filter = ("province", "active")
+
+
+@admin.register(Registration)
+class RegistrationAdmin(admin.ModelAdmin):
+    list_display = (
+        "reference",
+        "display_name",
+        "kind",
+        "province",
+        "level",
+        "status",
+        "created_at",
+    )
+    list_filter = ("kind", "status", "level", "province")
+    search_fields = ("reference", "first_name", "last_name", "team_name", "organisation_name", "email", "phone")
+    readonly_fields = (
+        "reference",
+        "kind",
+        "first_name",
+        "last_name",
+        "team_name",
+        "organisation_name",
+        "email",
+        "phone",
+        "province",
+        "district",
+        "municipality",
+        "code",
+        "fee_cents",
+        "notes",
+        "created_at",
+        "updated_at",
+    )
 
 
 @admin.register(Member)
@@ -168,7 +202,15 @@ class PaymentAdmin(admin.ModelAdmin):
 
 @admin.register(OrganisationSettings)
 class OrganisationSettingsAdmin(admin.ModelAdmin):
-    list_display = ("org_name", "abbreviation", "membership_fee_cents", "membership_term_months")
+    list_display = (
+        "org_name",
+        "abbreviation",
+        "membership_fee_cents",
+        "membership_term_months",
+        "player_registration_fee_cents",
+        "team_registration_fee_cents",
+        "organisation_registration_fee_cents",
+    )
 
 
 @admin.register(DocumentSequence)

@@ -100,6 +100,9 @@ class Command(BaseCommand):
         settings_row.abbreviation = "FIGSA"
         settings_row.support_email = "info@figsa.example"
         settings_row.support_phone = "000 000 0000"
+        settings_row.player_registration_fee_cents = 10000
+        settings_row.team_registration_fee_cents = 100000
+        settings_row.organisation_registration_fee_cents = 1000000
         settings_row.save()
 
         provinces = {p.name: p for p in Province.objects.all()}
@@ -156,12 +159,12 @@ class Command(BaseCommand):
 
         # --- Sporting codes ------------------------------------------------
         demo_codes = [
-            ("Morabaraba", "Board game played with cowrie shells or stones.", 25000, 15000, 3000),
-            ("Jukskei", "Traditional team game involving throwing a peg at a stick.", 25000, 15000, 3000),
-            ("Khokho", "Traditional running and catching game.", None, None, None),
-            ("Intonga", "Traditional stick fighting.", None, None, None),
-            ("Dibeke", "Traditional ball game played by teams.", None, None, None),
-            ("Ncuva", "Traditional board game played with stones and holes.", None, None, None),
+            ("Morabaraba", "Board game played with cowrie shells or stones.", 1000000, 100000, 10000),
+            ("Jukskei", "Traditional team game involving throwing a peg at a stick.", 1000000, 100000, 10000),
+            ("Khokho", "Traditional running and catching game.", 1000000, 100000, 10000),
+            ("Intonga", "Traditional stick fighting.", 1000000, 100000, 10000),
+            ("Dibeke", "Traditional ball game played by teams.", 1000000, 100000, 10000),
+            ("Ncuva", "Traditional board game played with stones and holes.", 1000000, 100000, 10000),
         ]
         codes = {}
         for name, description, affiliation, team_fee, player_fee in demo_codes:
@@ -170,8 +173,8 @@ class Command(BaseCommand):
                 defaults={
                     "slug": name.lower().replace(" ", "-"),
                     "description": (
-                        f"{description} Demo record — fee amounts are illustrative only and must be "
-                        "replaced with approved FIGSA fees."
+                        f"{description} Demo record — the standard registration fees apply "
+                        "and can be overridden per province."
                     ),
                     "affiliation_fee_cents": affiliation,
                     "team_fee_cents": team_fee,
@@ -186,9 +189,9 @@ class Command(BaseCommand):
                     code=codes[name],
                     province=province,
                     defaults={
-                        "affiliation_fee_cents": 25000,
-                        "team_fee_cents": 15000,
-                        "player_fee_cents": 3000,
+                        "affiliation_fee_cents": 1000000,
+                        "team_fee_cents": 100000,
+                        "player_fee_cents": 10000,
                     },
                 )
 
@@ -267,7 +270,7 @@ class Command(BaseCommand):
                     "municipality": member.municipality,
                     "contact_name": member.full_name,
                     "contact_phone": member.phone,
-                    "fee_cents": 15000,
+                    "fee_cents": 100000,
                     "registered_at": today - timedelta(days=random.randint(5, 300)),
                     "created_by": super_admin,
                 },
@@ -287,7 +290,7 @@ class Command(BaseCommand):
                     date_of_birth=dob,
                     id_number=sa_id_for(dob, sequence=2000 + index),
                     phone=f"072{random.randint(1000000, 9999999)}",
-                    fee_cents=3000,
+                    fee_cents=10000,
                     registered_at=team.registered_at,
                 )
 

@@ -20,6 +20,7 @@ const groups: Array<{ label: string; items: NavItem[] }> = [
     label: "Membership and registry",
     items: [
       { to: "/members", label: "Membership", icon: "members" },
+      { to: "/registrations", label: "Registration profiles", icon: "users" },
       { to: "/provinces", label: "Provinces", icon: "map" },
       { to: "/geography", label: "Districts and municipalities", icon: "building" },
     ],
@@ -52,6 +53,7 @@ const groups: Array<{ label: string; items: NavItem[] }> = [
 const titles: Record<string, string> = {
   "/": "Dashboard",
   "/members": "Membership",
+  "/registrations": "Registration profiles",
   "/provinces": "Provinces",
   "/geography": "Districts and municipalities",
   "/codes": "Sporting codes",

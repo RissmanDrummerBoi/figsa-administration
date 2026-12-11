@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import calendar
+import secrets
 from datetime import date
 from decimal import Decimal
 
@@ -187,7 +188,10 @@ class CodeRegistration(models.Model):
         override = getattr(self, attribute)
         if override is not None:
             return override
-        return getattr(self.code, attribute)
+        national = getattr(self.code, attribute)
+        if national is not None:
+            return national
+        return OrganisationSettings.load().standard_fee(field)
 
 
 # ---------------------------------------------------------------------------
@@ -310,6 +314,105 @@ class Team(models.Model):
 
     def __str__(self) -> str:
         return f"{self.name} ({self.code.name})"
+
+
+class Registration(models.Model):
+    """A public registration profile for a player, team or organisation.
+
+    Public visitors can submit a registration without an account and later
+    check its status and assigned competition level using the reference number
+    plus the contact email or phone number they supplied.
+    """
+
+    class Kind(models.TextChoices):
+        PLAYER = "player", "Player"
+        TEAM = "team", "Team"
+        ORGANISATION = "organisation", "Organisation"
+
+    class Status(models.TextChoices):
+        PENDING = "pending", "Pending review"
+        ACTIVE = "active", "Active"
+        INACTIVE = "inactive", "Inactive"
+        REJECTED = "rejected", "Rejected"
+
+    class Level(models.TextChoices):
+        NATIONAL = "national", "National"
+        PROVINCIAL = "provincial", "Provincial"
+        DISTRICTS = "districts", "Districts"
+        MUNICIPALITY = "municipality", "Municipality"
+        CLUSTER = "cluster", "Cluster"
+        LOCAL = "local", "Local"
+        VILLAGE = "village", "Village"
+        ADMIN_LEVEL = "admin_level", "Admin Level"
+
+    reference = models.CharField(max_length=30, unique=True, editable=False)
+    kind = models.CharField(max_length=20, choices=Kind.choices)
+    first_name = models.CharField(max_length=80)
+    last_name = models.CharField(max_length=80)
+    team_name = models.CharField(max_length=120, blank=True, default="")
+    organisation_name = models.CharField(max_length=160, blank=True, default="")
+    email = models.EmailField(blank=True, default="")
+    phone = models.CharField(max_length=40, blank=True, default="")
+    province = models.ForeignKey(Province, on_delete=models.PROTECT, related_name="registrations")
+    district = models.ForeignKey(
+        District, null=True, blank=True, on_delete=models.SET_NULL, related_name="registrations"
+    )
+    municipality = models.ForeignKey(
+        Municipality, null=True, blank=True, on_delete=models.SET_NULL, related_name="registrations"
+    )
+    code = models.ForeignKey(
+        SportingCode, null=True, blank=True, on_delete=models.SET_NULL, related_name="public_registrations"
+    )
+    level = models.CharField(max_length=20, choices=Level.choices, blank=True, default="")
+    status = models.CharField(max_length=20, choices=Status.choices, default=Status.PENDING)
+    fee_cents = models.PositiveIntegerField(null=True, blank=True)
+    notes = models.TextField(blank=True, default="")
+    review_notes = models.TextField(blank=True, default="")
+    reviewed_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="registrations_reviewed",
+    )
+    reviewed_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+        indexes = [
+            models.Index(fields=["status", "kind"]),
+            models.Index(fields=["province", "status"]),
+            models.Index(fields=["reference"]),
+        ]
+
+    def save(self, *args, **kwargs):
+        if not self.reference:
+            alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+            for _ in range(10):
+                candidate = f"FIG-{timezone.localdate():%Y}-{''.join(secrets.choice(alphabet) for _ in range(6))}"
+                if not Registration.objects.filter(reference=candidate).exists():
+                    self.reference = candidate
+                    break
+            else:  # pragma: no cover - extremely unlikely
+                raise ValueError("Could not allocate a unique registration reference.")
+        super().save(*args, **kwargs)
+
+    def __str__(self) -> str:
+        return f"{self.reference} — {self.display_name}"
+
+    @property
+    def display_name(self) -> str:
+        if self.kind == self.Kind.TEAM:
+            return self.team_name or "Team"
+        if self.kind == self.Kind.ORGANISATION:
+            return self.organisation_name or "Organisation"
+        return f"{self.first_name} {self.last_name}".strip() or "Player"
+
+    @property
+    def is_active(self) -> bool:
+        return self.status == self.Status.ACTIVE
 
 
 class Player(models.Model):
@@ -546,9 +649,36 @@ class OrganisationSettings(models.Model):
     abbreviation = models.CharField(max_length=20, default="FIGSA")
     membership_fee_cents = models.PositiveIntegerField(default=2000)
     membership_term_months = models.PositiveIntegerField(default=12)
+    player_registration_fee_cents = models.PositiveIntegerField(
+        default=10000,
+        help_text=(
+            "Standard player registration price. Used when a sporting code does "
+            "not set its own player fee."
+        ),
+    )
+    team_registration_fee_cents = models.PositiveIntegerField(
+        default=100000,
+        help_text=(
+            "Standard team registration price. Used when a sporting code does "
+            "not set its own team fee."
+        ),
+    )
+    organisation_registration_fee_cents = models.PositiveIntegerField(
+        default=1000000,
+        help_text=(
+            "Standard organisation/affiliation registration price. Used when a "
+            "sporting code does not set its own affiliation fee."
+        ),
+    )
     support_email = models.EmailField(blank=True, default="")
     support_phone = models.CharField(max_length=40, blank=True, default="")
     updated_at = models.DateTimeField(auto_now=True)
+
+    STANDARD_FEE_FIELDS = {
+        "player": "player_registration_fee_cents",
+        "team": "team_registration_fee_cents",
+        "affiliation": "organisation_registration_fee_cents",
+    }
 
     class Meta:
         verbose_name_plural = "Organisation settings"
@@ -567,6 +697,11 @@ class OrganisationSettings(models.Model):
     def load(cls) -> "OrganisationSettings":
         obj, _ = cls.objects.get_or_create(pk=1)
         return obj
+
+    def standard_fee(self, field: str) -> int | None:
+        """Return the configured standard fee for 'affiliation', 'team' or 'player'."""
+        attribute = self.STANDARD_FEE_FIELDS.get(field)
+        return getattr(self, attribute) if attribute else None
 
 
 class DocumentSequence(models.Model):

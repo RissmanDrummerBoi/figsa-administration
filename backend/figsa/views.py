@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import csv
+import re
 from datetime import date, timedelta
 
 from django.contrib.auth import authenticate, login, logout, update_session_auth_hash
@@ -39,6 +40,7 @@ from .models import (
     Payment,
     Player,
     Province,
+    Registration,
     SportingCode,
     Team,
     User,
@@ -57,6 +59,9 @@ from .serializers import (
     PaymentSerializer,
     PlayerSerializer,
     ProvinceSerializer,
+    PublicRegistrationCreateSerializer,
+    PublicRegistrationStatusSerializer,
+    RegistrationSerializer,
     SettingsSerializer,
     SportingCodeSerializer,
     TeamSerializer,
@@ -118,6 +123,9 @@ class SessionView(APIView):
             "abbreviation": settings_row.abbreviation,
             "membershipFeeCents": settings_row.membership_fee_cents,
             "membershipTermMonths": settings_row.membership_term_months,
+            "playerRegistrationFeeCents": settings_row.player_registration_fee_cents,
+            "teamRegistrationFeeCents": settings_row.team_registration_fee_cents,
+            "organisationRegistrationFeeCents": settings_row.organisation_registration_fee_cents,
             "supportEmail": settings_row.support_email,
             "supportPhone": settings_row.support_phone,
         }
@@ -807,6 +815,108 @@ class PublicLiveScoresView(APIView):
 
 
 # ---------------------------------------------------------------------------
+# Public registration profiles
+# ---------------------------------------------------------------------------
+
+
+class PublicReferenceView(APIView):
+    """Minimal reference lists needed by the public registration form."""
+
+    permission_classes = [AllowAny]
+    authentication_classes = []
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = "public_reference"
+
+    def get(self, request):
+        return Response(
+            {
+                "provinces": list(Province.objects.values("id", "name")),
+                "districts": [
+                    {"id": row["id"], "name": row["name"], "provinceId": row["province_id"]}
+                    for row in District.objects.values("id", "name", "province_id")
+                ],
+                "municipalities": [
+                    {"id": row["id"], "name": row["name"], "districtId": row["district_id"]}
+                    for row in Municipality.objects.values("id", "name", "district_id")
+                ],
+                "codes": list(SportingCode.objects.filter(active=True).values("id", "name")),
+            }
+        )
+
+
+class PublicRegistrationView(APIView):
+    """Accept a player, team or organisation registration without an account."""
+
+    permission_classes = [AllowAny]
+    authentication_classes = []
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = "public_registration"
+
+    def post(self, request):
+        serializer = PublicRegistrationCreateSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        registration = serializer.save()
+        log_action(
+            request,
+            "public_register",
+            "registration",
+            registration.id,
+            f"{registration.reference} — {registration.display_name} ({registration.get_kind_display()})",
+        )
+        return Response(
+            PublicRegistrationStatusSerializer(registration).data,
+            status=status.HTTP_201_CREATED,
+        )
+
+
+class PublicRegistrationLookupView(APIView):
+    """Let a registrant check their own status and level using reference + contact."""
+
+    permission_classes = [AllowAny]
+    authentication_classes = []
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = "public_reference"
+
+    def post(self, request):
+        reference = (request.data.get("reference") or "").strip().upper()
+        contact = (request.data.get("contact") or "").strip()
+        errors = {}
+        if not reference:
+            errors["reference"] = "Enter your registration reference."
+        if not contact:
+            errors["contact"] = "Enter the email address or phone number used to register."
+        if errors:
+            return Response(
+                {"detail": "Please correct the highlighted fields.", "fields": errors},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        registration = (
+            Registration.objects.select_related("province", "code")
+            .filter(reference__iexact=reference)
+            .first()
+        )
+        if registration is None:
+            return Response(
+                {"detail": "No registration matches that reference and contact details."},
+                status=status.HTTP_404_NOT_FOUND,
+            )
+
+        email_match = bool(registration.email) and registration.email.lower() == contact.lower()
+        contact_digits = re.sub(r"\D", "", contact)
+        phone_match = bool(registration.phone) and bool(contact_digits) and re.sub(
+            r"\D", "", registration.phone
+        ) == contact_digits
+        if not (email_match or phone_match):
+            return Response(
+                {"detail": "No registration matches that reference and contact details."},
+                status=status.HTTP_404_NOT_FOUND,
+            )
+
+        return Response(PublicRegistrationStatusSerializer(registration).data)
+
+
+# ---------------------------------------------------------------------------
 # Payments
 # ---------------------------------------------------------------------------
 
@@ -884,6 +994,64 @@ class PaymentViewSet(viewsets.ModelViewSet):
                 },
             }
         )
+
+
+# ---------------------------------------------------------------------------
+# Registration profiles
+# ---------------------------------------------------------------------------
+
+
+class RegistrationViewSet(viewsets.ModelViewSet):
+    serializer_class = RegistrationSerializer
+    pagination_class = StandardPagination
+    http_method_names = ["get", "patch", "put", "delete", "head", "options"]
+
+    def get_queryset(self):
+        qs = Registration.objects.select_related(
+            "province", "district", "municipality", "code", "reviewed_by"
+        )
+        qs = scoped(qs, self.request.user)
+        params = self.request.query_params
+        if params.get("kind"):
+            qs = qs.filter(kind=params["kind"])
+        if params.get("status"):
+            qs = qs.filter(status=params["status"])
+        if params.get("level"):
+            qs = qs.filter(level=params["level"])
+        if params.get("provinceId") and self.request.user.is_super_admin:
+            qs = qs.filter(province_id=params["provinceId"])
+        q = params.get("q")
+        if q:
+            qs = qs.filter(
+                Q(reference__icontains=q)
+                | Q(first_name__icontains=q)
+                | Q(last_name__icontains=q)
+                | Q(team_name__icontains=q)
+                | Q(organisation_name__icontains=q)
+                | Q(email__icontains=q)
+                | Q(phone__icontains=q)
+            )
+        return qs
+
+    def perform_update(self, serializer):
+        registration = serializer.save()
+        log_action(
+            self.request,
+            "update",
+            "registration",
+            registration.id,
+            f"{registration.reference} — {registration.get_status_display()}",
+        )
+
+    def perform_destroy(self, instance):
+        log_action(
+            self.request,
+            "delete",
+            "registration",
+            instance.id,
+            f"{instance.reference} — {instance.display_name}",
+        )
+        instance.delete()
 
 
 # ---------------------------------------------------------------------------

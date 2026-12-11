@@ -2628,3 +2628,90 @@ th.numeric {
   font-size: 0.78rem;
   color: var(--ink-soft);
 }
+
+/* ------------------------------------------------------ public registration */
+
+.registration-success {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+  margin-bottom: 18px;
+}
+
+.registration-success h2 {
+  margin: 0 0 4px;
+}
+
+.registration-success p {
+  margin: 0;
+  color: var(--ink-soft);
+}
+
+.registration-profile {
+  margin-top: 18px;
+  padding: 18px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--green-50);
+}
+
+.registration-profile-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+
+.registration-profile-head h3 {
+  margin: 2px 0 2px;
+}
+
+.registration-profile-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 14px;
+  margin: 0;
+}
+
+.registration-profile-grid dt {
+  margin: 0 0 3px;
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--ink-faint);
+}
+
+.registration-profile-grid dd {
+  margin: 0;
+  font-weight: 600;
+  color: var(--green-950);
+}
+
+.registration-profile-note {
+  margin: 14px 0 0;
+}
+
+.registration-fee-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin-top: 16px;
+  padding: 12px 14px;
+  border-radius: var(--radius-sm);
+  background: var(--gold-100);
+  color: var(--gold-700);
+}
+
+.registration-fee-note svg {
+  flex: 0 0 auto;
+  margin-top: 2px;
+}
+
+@media (max-width: 760px) {
+  .registration-profile-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}

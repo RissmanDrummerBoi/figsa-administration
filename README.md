@@ -17,9 +17,11 @@ official use:
 
 - **Membership fee:** fixed at **R20 once-off per 12-month term**, as supplied.
   It is read-only in the app.
-- **Other fees:** any fee on a sporting code, team or player is entered by an
-  administrator. Demo values are illustrative only. The app does not invent
-  official amounts.
+- **Standard registration fees:** **R100 per player**, **R1,000 per team** and
+  **R10,000 per organisation/affiliation**, as supplied. They are editable by
+  the Super Administrator under **System administration → Organisation** and
+  act as the default whenever a sporting code or provincial registration does
+  not set its own fee. A code or province can still override them.
 - **Games and activities list:** the provisional names in migration
   `0003_provisional_games.py` were transcribed from a supplied photograph and
   may be misspelled or incomplete. They are created as ordinary sporting codes
@@ -48,8 +50,13 @@ official use:
 - Membership register with search, filters, CSV export, activation and
   deactivation, renewal, a 12-month expiry date, foreign-national passport
   support and printable digital membership cards.
+- Public registration portal at `/register` for players, teams and
+  organisations. A registrant receives a reference number and can use it with
+  their email or phone number to check whether the profile is active and which
+  competition level has been assigned.
 - Sporting codes with optional national fees, per-province registrations and
-  provincial fee overrides.
+  provincial fee overrides. Blank fees fall back to the standard registration
+  prices (player R100, team R1,000, organisation R10,000).
 - Teams registered under a code, and players registered under a team. Team and
   player registration fees and payment status are tracked separately from
   membership fees.
@@ -73,7 +80,7 @@ official use:
 | --- | --- |
 | Backend | Django 6.1, Django REST Framework 3.18, SQLite, session auth + CSRF |
 | Frontend | React 19, TypeScript, Vite 7, React Router 7, plain CSS |
-| Serving | Vite in development; Django serves `frontend/dist` in production |
+| Serving | Vite in development; Django serves `frontend/dist` in production, or both are built as Vercel Services |
 
 The HTTP boundary uses camelCase JSON for the React client. Django models and
 serializers stay in snake_case.
@@ -160,9 +167,10 @@ production build locally.
 
 ## Deployment checklist
 
-The app is a single Django service: build the frontend, then run Django with
-`FIGSA_DEBUG=0` behind HTTPS. The SQLite database and `.secret_key` must be on
-persistent storage.
+The app can run as a single Django service: build the frontend, then run Django
+with `FIGSA_DEBUG=0` behind HTTPS. The SQLite database and `.secret_key` must be
+on persistent storage. It can also be deployed to Vercel, which builds the
+frontend and backend together (see below).
 
 1. Build the frontend with `npm ci --prefix frontend && npm run build`.
 2. Set `FIGSA_DEBUG=0`, `FIGSA_SECRET_KEY`, `FIGSA_ALLOWED_HOSTS` (for example
@@ -199,6 +207,40 @@ configure `FIGSA_ALLOWED_HOSTS` and `FIGSA_CSRF_TRUSTED_ORIGINS`. Static files
 for the Django admin (not the React app) need to be served separately after
 `collectstatic`, or fronted by a web server/WhiteNoise; the React build itself
 is served by the app.
+
+### Deploying to Vercel (frontend and backend together)
+
+The root `vercel.json` uses [Vercel Services](https://vercel.com/docs/services)
+so one project builds and serves both parts of the repository:
+
+- `frontend/` is built with the Vite preset and serves the React app, with a
+  single-page-app fallback for routes such as `/register` and `/live`.
+- `backend/` is built with the Django preset. `/api/*`, `/admin/*` and
+  `/static/*` are routed to it, and the Django build runs `collectstatic` and
+  `migrate --noinput` before deployment.
+
+To deploy:
+
+1. Import the repository into Vercel and keep the project root at the
+   repository root (do not set a Vercel Root Directory).
+2. Add a persistent PostgreSQL database (Vercel Postgres, Neon, Supabase or
+   similar) and make sure its connection string is exposed as `DATABASE_URL`
+   or `POSTGRES_URL`. SQLite is **not** persistent on Vercel: the serverless
+   filesystem is discarded between requests and deployments.
+3. Set the environment variables `FIGSA_DEBUG=0` and
+   `FIGSA_SECRET_KEY=<random value>`. Generate a key with:
+   `python -c "from django.core.management.utils import get_random_secret_key as k; print(k())"`.
+4. Deploy. `VERCEL_URL` and `VERCEL_PROJECT_PRODUCTION_URL` are accepted as
+   hosts automatically. If you use a custom domain, add it to
+   `FIGSA_ALLOWED_HOSTS` and `https://<domain>` to
+   `FIGSA_CSRF_TRUSTED_ORIGINS`.
+5. Create the first administrator through the app's first-run setup screen.
+   Do not run `seed_demo` against the production database.
+6. Keep database backups. Uploaded files are not used by the app, but the
+   database contains personal membership data and must be protected.
+
+The PostgreSQL driver (`psycopg`) is included in `backend/requirements.txt`,
+and `backend/.python-version` pins the Python version used by Vercel.
 
 ## Live scores, periods and the public board
 
@@ -250,11 +292,13 @@ Environment variables (all optional in development):
 
 | Variable | Purpose | Default |
 | --- | --- | --- |
-| `FIGSA_SECRET_KEY` | Django secret key | generated into `.secret_key` |
+| `FIGSA_SECRET_KEY` | Django secret key (required when `FIGSA_DEBUG=0`) | generated into `.secret_key` in development only |
 | `FIGSA_DEBUG` | `1` enables debug; set `0` in production | `1` |
-| `FIGSA_ALLOWED_HOSTS` | Comma-separated host names | `*` in debug |
-| `FIGSA_CSRF_TRUSTED_ORIGINS` | Comma-separated trusted origins | localhost/127.0.0.1 ports |
-| `FIGSA_DB_PATH` | SQLite database path | `backend/db.sqlite3` |
+| `FIGSA_ALLOWED_HOSTS` | Comma-separated host names | `*` in debug; `*.vercel.app` plus Vercel hostnames in production |
+| `FIGSA_CSRF_TRUSTED_ORIGINS` | Comma-separated trusted origins | localhost/127.0.0.1 ports in development; Vercel hosts added automatically |
+| `FIGSA_DATABASE_URL`, `DATABASE_URL` or `POSTGRES_URL` | PostgreSQL connection URL | unset; SQLite is used |
+| `FIGSA_DB_SSLMODE` | PostgreSQL SSL mode when the URL has no `sslmode` parameter | `require` |
+| `FIGSA_DB_PATH` | SQLite database path (when no PostgreSQL URL is set) | `backend/db.sqlite3` |
 | `FIGSA_INSECURE_COOKIES` | Set `1` to allow non-secure cookies when debug is off | `0` |
 | `FIGSA_BEHIND_TLS_PROXY` | Set `0` if not behind a TLS-terminating proxy | `1` |
 
@@ -267,9 +311,9 @@ npm run build
 npm run test:e2e
 ```
 
-- **Backend:** 48 Django tests covering authentication, scoping, membership,
+- **Backend:** 66 Django tests covering authentication, scoping, membership,
   codes, teams, players, payments, events, period scoring, the public
-  scoreboard, reports and administration.
+  scoreboard, public registration and lookup, reports and administration.
 - **Frontend unit tests:** Vitest with React Testing Library and jsdom. They
   cover the period breakdown, the authenticated and public live boards, the
   public `/live` page and the public API request format.
@@ -342,11 +386,14 @@ backend/
   figsa/             models, serializers, views, permissions, tests
   figsa/migrations/  schema and reference data (including provisional games)
   figsa/management/  seed_demo command
+  requirements.txt   backend dependencies
+  .python-version    Python version used by Vercel
 frontend/
   public/            brand assets, manifest, icons, robots.txt
   src/               React app, pages, forms, styles and unit tests
   e2e/               Playwright end-to-end tests
   dist/              production build (generated)
+vercel.json          Vercel Services build and routing for both parts
 .github/workflows/   CI: backend, frontend and end-to-end tests
 ```
 

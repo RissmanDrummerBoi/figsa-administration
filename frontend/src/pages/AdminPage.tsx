@@ -1,6 +1,18 @@
 import { useEffect, useState } from "react";
 import type { FormEvent } from "react";
-import { ApiError, administration, auth, download, formatDate, formatDateTime, geography, money, settingsApi } from "../api";
+import {
+  ApiError,
+  administration,
+  auth,
+  centsFromRands,
+  download,
+  formatDate,
+  formatDateTime,
+  geography,
+  money,
+  randsFromCents,
+  settingsApi,
+} from "../api";
 import { useAuth } from "../auth";
 import { ConfirmDialog } from "../components/ConfirmDialog";
 import { Field, FormSection } from "../components/Field";
@@ -110,6 +122,9 @@ function OrganisationPanel() {
     abbreviation: settings.abbreviation,
     supportEmail: settings.supportEmail,
     supportPhone: settings.supportPhone,
+    playerFee: randsFromCents(settings.playerRegistrationFeeCents),
+    teamFee: randsFromCents(settings.teamRegistrationFeeCents),
+    organisationFee: randsFromCents(settings.organisationRegistrationFeeCents),
   });
   const [fullSettings, setFullSettings] = useState<Settings | null>(null);
   const [busy, setBusy] = useState(false);
@@ -126,6 +141,9 @@ function OrganisationPanel() {
           abbreviation: data.abbreviation,
           supportEmail: data.supportEmail,
           supportPhone: data.supportPhone,
+          playerFee: randsFromCents(data.playerRegistrationFeeCents),
+          teamFee: randsFromCents(data.teamRegistrationFeeCents),
+          organisationFee: randsFromCents(data.organisationRegistrationFeeCents),
         });
       })
       .catch(() => undefined);
@@ -142,6 +160,9 @@ function OrganisationPanel() {
         abbreviation: form.abbreviation.trim(),
         supportEmail: form.supportEmail.trim(),
         supportPhone: form.supportPhone.trim(),
+        playerRegistrationFeeCents: centsFromRands(form.playerFee),
+        teamRegistrationFeeCents: centsFromRands(form.teamFee),
+        organisationRegistrationFeeCents: centsFromRands(form.organisationFee),
       });
       setFullSettings(saved);
       await refresh();
@@ -219,6 +240,49 @@ function OrganisationPanel() {
                   value={`${settings.membershipTermMonths} months`}
                   readOnly
                   disabled
+                />
+              </Field>
+              <FormSection>Standard registration fees (rand)</FormSection>
+              <Field
+                label="Player registration"
+                htmlFor="org-player-fee"
+                error={fieldMessage(fields, "player_registration_fee_cents")}
+                hint="Default when a sporting code does not set a player fee."
+              >
+                <input
+                  id="org-player-fee"
+                  className="input"
+                  inputMode="decimal"
+                  value={form.playerFee}
+                  onChange={(event) => setForm({ ...form, playerFee: event.target.value })}
+                />
+              </Field>
+              <Field
+                label="Team registration"
+                htmlFor="org-team-fee"
+                error={fieldMessage(fields, "team_registration_fee_cents")}
+                hint="Default when a sporting code does not set a team fee."
+              >
+                <input
+                  id="org-team-fee"
+                  className="input"
+                  inputMode="decimal"
+                  value={form.teamFee}
+                  onChange={(event) => setForm({ ...form, teamFee: event.target.value })}
+                />
+              </Field>
+              <Field
+                label="Organisation / affiliation registration"
+                htmlFor="org-organisation-fee"
+                error={fieldMessage(fields, "organisation_registration_fee_cents")}
+                hint="Default when a sporting code does not set an affiliation fee."
+              >
+                <input
+                  id="org-organisation-fee"
+                  className="input"
+                  inputMode="decimal"
+                  value={form.organisationFee}
+                  onChange={(event) => setForm({ ...form, organisationFee: event.target.value })}
                 />
               </Field>
             </div>

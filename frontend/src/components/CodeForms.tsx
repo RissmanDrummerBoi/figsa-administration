@@ -110,7 +110,12 @@ export function CodeFormModal({
             />
           </Field>
           <FormSection>National fee amounts (rand)</FormSection>
-          <Field label="Affiliation fee" htmlFor="code-affiliation" error={fieldMessage(fields, "affiliation_fee_cents")} hint="Optional.">
+          <Field
+            label="Affiliation fee"
+            htmlFor="code-affiliation"
+            error={fieldMessage(fields, "affiliation_fee_cents")}
+            hint="Optional. Falls back to the standard organisation fee when blank."
+          >
             <input
               id="code-affiliation"
               className="input"
@@ -120,7 +125,12 @@ export function CodeFormModal({
               placeholder="Not set"
             />
           </Field>
-          <Field label="Team registration fee" htmlFor="code-team-fee" error={fieldMessage(fields, "team_fee_cents")} hint="Optional.">
+          <Field
+            label="Team registration fee"
+            htmlFor="code-team-fee"
+            error={fieldMessage(fields, "team_fee_cents")}
+            hint="Optional. Falls back to the standard team fee when blank."
+          >
             <input
               id="code-team-fee"
               className="input"
@@ -130,7 +140,12 @@ export function CodeFormModal({
               placeholder="Not set"
             />
           </Field>
-          <Field label="Player registration fee" htmlFor="code-player-fee" error={fieldMessage(fields, "player_fee_cents")} hint="Optional.">
+          <Field
+            label="Player registration fee"
+            htmlFor="code-player-fee"
+            error={fieldMessage(fields, "player_fee_cents")}
+            hint="Optional. Falls back to the standard player fee when blank."
+          >
             <input
               id="code-player-fee"
               className="input"

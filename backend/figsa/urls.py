@@ -15,6 +15,7 @@ router.register("players", views.PlayerViewSet, basename="player")
 router.register("events", views.EventViewSet, basename="event")
 router.register("matches", views.MatchViewSet, basename="match")
 router.register("payments", views.PaymentViewSet, basename="payment")
+router.register("registrations", views.RegistrationViewSet, basename="registration")
 router.register("admins", views.AdminViewSet, basename="admin")
 router.register("audit", views.AuditLogViewSet, basename="audit")
 
@@ -27,6 +28,13 @@ urlpatterns = [
     path("settings/", views.SettingsView.as_view(), name="settings"),
     path("live-scores/", views.LiveScoresView.as_view(), name="live-scores"),
     path("public/live-scores/", views.PublicLiveScoresView.as_view(), name="public-live-scores"),
+    path("public/reference/", views.PublicReferenceView.as_view(), name="public-reference"),
+    path("public/registrations/", views.PublicRegistrationView.as_view(), name="public-registration"),
+    path(
+        "public/registrations/lookup/",
+        views.PublicRegistrationLookupView.as_view(),
+        name="public-registration-lookup",
+    ),
     path("reports/summary/", views.SummaryReportView.as_view(), name="report-summary"),
     path("reports/membership/", views.MembershipReportView.as_view(), name="report-membership"),
     path("reports/revenue/", views.RevenueReportView.as_view(), name="report-revenue"),

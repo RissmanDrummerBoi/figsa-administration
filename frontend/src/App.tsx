@@ -4,6 +4,8 @@ import { AppShell } from "./components/AppShell";
 import { LoadingScreen } from "./components/State";
 import { LoginPage } from "./pages/LoginPage";
 import { PublicLivePage } from "./pages/PublicLivePage";
+import { PublicRegistrationPage } from "./pages/PublicRegistrationPage";
+import { RegistrationsPage } from "./pages/RegistrationsPage";
 import { DashboardPage } from "./pages/DashboardPage";
 import { MembersPage } from "./pages/MembersPage";
 import { MemberDetailPage } from "./pages/MemberDetailPage";
@@ -28,6 +30,10 @@ export function App() {
     return <PublicLivePage />;
   }
 
+  if (location.pathname === "/register" || location.pathname.startsWith("/register/")) {
+    return <PublicRegistrationPage />;
+  }
+
   if (loading) return <LoadingScreen label="Loading FIGSA…" />;
 
   if (!admin) {
@@ -40,6 +46,7 @@ export function App() {
         <Route path="/" element={<DashboardPage />} />
         <Route path="/members" element={<MembersPage />} />
         <Route path="/members/:id" element={<MemberDetailPage />} />
+        <Route path="/registrations" element={<RegistrationsPage />} />
         <Route path="/provinces" element={<ProvincesPage />} />
         <Route path="/geography" element={<GeographyPage />} />
         <Route path="/codes" element={<CodesPage />} />

@@ -13,9 +13,14 @@ export function PublicLivePage() {
             <span>Public live scores</span>
           </div>
         </div>
-        <Link className="btn btn-secondary btn-small" to="/">
-          <Icon name="lock" size={15} /> Administrator sign in
-        </Link>
+        <div className="field-row">
+          <Link className="btn btn-secondary btn-small" to="/register">
+            <Icon name="users" size={15} /> Register / check profile
+          </Link>
+          <Link className="btn btn-secondary btn-small" to="/">
+            <Icon name="lock" size={15} /> Administrator sign in
+          </Link>
+        </div>
       </header>
 
       <main className="public-main">

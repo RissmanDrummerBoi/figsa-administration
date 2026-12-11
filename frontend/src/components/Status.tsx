@@ -19,6 +19,8 @@ const tone: Record<string, string> = {
   voided: "pill-red",
   draft: "pill-grey",
   closed: "pill-grey",
+  pending: "pill-amber",
+  rejected: "pill-red",
 };
 
 const labels: Record<string, string> = {
@@ -38,6 +40,8 @@ const labels: Record<string, string> = {
   closed: "Closed",
   draft: "Draft",
   voided: "Voided",
+  pending: "Pending review",
+  rejected: "Rejected",
 };
 
 export function StatusPill({ value, label }: { value: string; label?: string }) {

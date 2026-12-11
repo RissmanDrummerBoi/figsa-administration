@@ -8,6 +8,9 @@ const fallbackSettings: PublicSettings = {
   abbreviation: "FIGSA",
   membershipFeeCents: 2000,
   membershipTermMonths: 12,
+  playerRegistrationFeeCents: 10000,
+  teamRegistrationFeeCents: 100000,
+  organisationRegistrationFeeCents: 1000000,
   supportEmail: "",
   supportPhone: "",
 };
