@@ -224,8 +224,12 @@ To deploy:
    repository root (do not set a Vercel Root Directory).
 2. Add a persistent PostgreSQL database (Vercel Postgres, Neon, Supabase or
    similar) and make sure its connection string is exposed as `DATABASE_URL`
-   or `POSTGRES_URL`. SQLite is **not** persistent on Vercel: the serverless
-   filesystem is discarded between requests and deployments.
+   or `POSTGRES_URL`. The Neon integration in the Vercel Marketplace is
+   supported as-is: it prefixes variables with the project name (for example
+   `FIGSA_DB_DATABASE_URL`), and the settings read both the pooled URL for
+   requests and the unpooled URL for migrations. SQLite is **not** persistent
+   on Vercel: the serverless filesystem is discarded between requests and
+   deployments.
 3. Set the environment variables `FIGSA_DEBUG=0` and
    `FIGSA_SECRET_KEY=<random value>`. Generate a key with:
    `python -c "from django.core.management.utils import get_random_secret_key as k; print(k())"`.
@@ -239,9 +243,14 @@ To deploy:
    database contains personal membership data and must be protected.
 
 WhiteNoise is installed and enabled for production, so the Django admin keeps
-its styles and scripts on Vercel. The app does not send email yet; if it later
-does, configure `FIGSA_EMAIL_HOST`, `FIGSA_EMAIL_PORT`, `FIGSA_EMAIL_USER`,
-`FIGSA_EMAIL_PASSWORD`, `FIGSA_EMAIL_USE_TLS` and `FIGSA_DEFAULT_FROM_EMAIL`.
+its styles and scripts on Vercel. The app does not send membership emails yet.
+Django's admin password-reset does use SMTP in production when
+`FIGSA_EMAIL_HOST`, `FIGSA_EMAIL_PORT`, `FIGSA_EMAIL_USER`,
+`FIGSA_EMAIL_PASSWORD`, `FIGSA_EMAIL_USE_TLS` and `FIGSA_DEFAULT_FROM_EMAIL`
+are configured; otherwise it uses the console backend in development.
+
+The current production deployment is
+<https://figsa-administration-bbu8.vercel.app>.
 
 The PostgreSQL driver (`psycopg`) is included in `backend/requirements.txt`,
 and `backend/.python-version` pins the Python version used by Vercel.
