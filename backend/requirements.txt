@@ -3,3 +3,4 @@ djangorestframework==3.18.3
 psycopg[binary]>=3.2,<4
 tzdata==2026.6
 uvicorn==0.47.0
+whitenoise[brotli]>=6.9,<7

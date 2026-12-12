@@ -203,10 +203,9 @@ uvicorn config.asgi:application --host 0.0.0.0 --port 8000
 ```
 
 Run that command from the `backend` directory. Set `FIGSA_DEBUG=0` and
-configure `FIGSA_ALLOWED_HOSTS` and `FIGSA_CSRF_TRUSTED_ORIGINS`. Static files
-for the Django admin (not the React app) need to be served separately after
-`collectstatic`, or fronted by a web server/WhiteNoise; the React build itself
-is served by the app.
+configure `FIGSA_ALLOWED_HOSTS` and `FIGSA_CSRF_TRUSTED_ORIGINS`. Django admin
+static files are served by WhiteNoise after `collectstatic`; the React build
+itself is served by the app.
 
 ### Deploying to Vercel (frontend and backend together)
 
@@ -238,6 +237,11 @@ To deploy:
    Do not run `seed_demo` against the production database.
 6. Keep database backups. Uploaded files are not used by the app, but the
    database contains personal membership data and must be protected.
+
+WhiteNoise is installed and enabled for production, so the Django admin keeps
+its styles and scripts on Vercel. The app does not send email yet; if it later
+does, configure `FIGSA_EMAIL_HOST`, `FIGSA_EMAIL_PORT`, `FIGSA_EMAIL_USER`,
+`FIGSA_EMAIL_PASSWORD`, `FIGSA_EMAIL_USE_TLS` and `FIGSA_DEFAULT_FROM_EMAIL`.
 
 The PostgreSQL driver (`psycopg`) is included in `backend/requirements.txt`,
 and `backend/.python-version` pins the Python version used by Vercel.
@@ -301,6 +305,11 @@ Environment variables (all optional in development):
 | `FIGSA_DB_PATH` | SQLite database path (when no PostgreSQL URL is set) | `backend/db.sqlite3` |
 | `FIGSA_INSECURE_COOKIES` | Set `1` to allow non-secure cookies when debug is off | `0` |
 | `FIGSA_BEHIND_TLS_PROXY` | Set `0` if not behind a TLS-terminating proxy | `1` |
+| `FIGSA_EMAIL_HOST` | SMTP host when debug is off | `localhost` |
+| `FIGSA_EMAIL_PORT` | SMTP port | `25` |
+| `FIGSA_EMAIL_USER`, `FIGSA_EMAIL_PASSWORD` | SMTP credentials | unset |
+| `FIGSA_EMAIL_USE_TLS` | Set `1` to use STARTTLS | `0` |
+| `FIGSA_DEFAULT_FROM_EMAIL` | Sender address for outgoing mail | `noreply@figsa.local` |
 
 ## Tests
 

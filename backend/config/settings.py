@@ -3,6 +3,7 @@ Django settings for the FIGSA Organisation Database and Membership App.
 """
 
 import os
+import sys
 import urllib.parse
 from pathlib import Path
 
@@ -84,6 +85,9 @@ INSTALLED_APPS = [
 
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
+    # WhiteNoise serves Django admin and DRF static assets from the Python
+    # function; without it /static/ returns 404 when DEBUG=0 on Vercel.
+    "whitenoise.middleware.WhiteNoiseMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",
     "django.middleware.common.CommonMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
@@ -111,27 +115,58 @@ TEMPLATES = [
 
 WSGI_APPLICATION = "config.wsgi.application"
 
+def _database_url():
+    """Return the PostgreSQL connection URL from any supported variable.
+
+    Vercel's Neon integration prefixes every variable with the project name,
+    producing e.g. `FIGSA_DB_DATABASE_URL`. The conventional names are checked
+    first so a hand-configured database keeps working.
+    """
+    explicit = (
+        os.environ.get("FIGSA_DATABASE_URL")
+        or os.environ.get("DATABASE_URL")
+        or os.environ.get("POSTGRES_URL")
+    )
+    if explicit:
+        return explicit
+
+    pooled = os.environ.get("FIGSA_DB_DATABASE_URL") or os.environ.get("FIGSA_DB_POSTGRES_URL")
+    if not pooled:
+        host = os.environ.get("FIGSA_DB_PGHOST")
+        if not host:
+            return ""
+        user = urllib.parse.quote(os.environ.get("FIGSA_DB_PGUSER", ""), safe="")
+        password = urllib.parse.quote(os.environ.get("FIGSA_DB_PGPASSWORD", ""), safe="")
+        database = os.environ.get("FIGSA_DB_PGDATABASE", "")
+        port = os.environ.get("FIGSA_DB_PGPORT", "5432")
+        return f"postgresql://{user}:{password}@{host}:{port}/{database}"
+
+    # Migrations and other one-off commands run during the Vercel build use the
+    # direct (unpooled) connection Neon provides for exactly this purpose.
+    command = Path(sys.argv[1]).name if len(sys.argv) > 1 else ""
+    unpooled = os.environ.get("FIGSA_DB_DATABASE_URL_UNPOOLED")
+    if unpooled and command in {"migrate", "makemigrations", "createsuperuser", "flush", "loaddata"}:
+        return unpooled
+    return pooled
+
+
 def _database_config():
     """Use PostgreSQL when a connection URL is provided, otherwise SQLite.
 
     Vercel's filesystem is ephemeral, so a hosted PostgreSQL database (Vercel
     Postgres, Neon, Supabase, etc.) is required for a persistent deployment.
-    Both `FIGSA_DATABASE_URL` and the conventional `DATABASE_URL`/`POSTGRES_URL`
-    variables are accepted.
+    `FIGSA_DATABASE_URL`, `DATABASE_URL`, `POSTGRES_URL` and the Neon/Vercel
+    prefixed `FIGSA_DB_DATABASE_URL` are all accepted.
     """
-    url = (
-        os.environ.get("FIGSA_DATABASE_URL")
-        or os.environ.get("DATABASE_URL")
-        or os.environ.get("POSTGRES_URL")
-    )
+    url = _database_url()
     if url:
         parsed = urllib.parse.urlparse(url)
         if parsed.scheme.startswith("postgres"):
             query = urllib.parse.parse_qs(parsed.query)
-            options = {}
-            sslmode = query.get("sslmode", [os.environ.get("FIGSA_DB_SSLMODE", "require")])[0]
-            if sslmode:
-                options["sslmode"] = sslmode
+            options = {
+                "sslmode": query.get("sslmode", [os.environ.get("FIGSA_DB_SSLMODE", "require")])[0]
+                or "require"
+            }
             return {
                 "ENGINE": "django.db.backends.postgresql",
                 "NAME": parsed.path.lstrip("/"),
@@ -140,6 +175,9 @@ def _database_config():
                 "HOST": parsed.hostname or "",
                 "PORT": parsed.port or "",
                 "CONN_MAX_AGE": 0,
+                # Neon's pooler (PgBouncer, transaction mode) does not support
+                # server-side cursors.
+                "DISABLE_SERVER_SIDE_CURSORS": True,
                 "OPTIONS": options,
             }
     return {
@@ -170,6 +208,20 @@ STATIC_ROOT = BASE_DIR / "staticfiles"
 MEDIA_URL = "/media/"
 MEDIA_ROOT = BASE_DIR / "media"
 
+# Hash and compress static assets in production so WhiteNoise and the Vercel
+# CDN can cache them. Development keeps the plain storage so `runserver` works
+# without running `collectstatic` first.
+STORAGES = {
+    "default": {"BACKEND": "django.core.files.storage.FileSystemStorage"},
+    "staticfiles": {
+        "BACKEND": (
+            "django.contrib.staticfiles.storage.StaticFilesStorage"
+            if DEBUG
+            else "whitenoise.storage.CompressedManifestStaticFilesStorage"
+        )
+    },
+}
+
 SESSION_COOKIE_AGE = 60 * 60 * 12
 SESSION_COOKIE_HTTPONLY = True
 SESSION_COOKIE_SAMESITE = "Lax"
@@ -198,11 +250,29 @@ REST_FRAMEWORK = {
 
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 
-MAILERS = {
-    "default": {
-        "BACKEND": "django.core.mail.backends.console.EmailBackend",
-    },
-}
+if DEBUG:
+    MAILERS = {
+        "default": {
+            "BACKEND": "django.core.mail.backends.console.EmailBackend",
+        },
+    }
+else:
+    MAILERS = {
+        "default": {
+            "BACKEND": os.environ.get(
+                "FIGSA_EMAIL_BACKEND", "django.core.mail.backends.smtp.EmailBackend"
+            ),
+            "OPTIONS": {
+                "host": os.environ.get("FIGSA_EMAIL_HOST", "localhost"),
+                "port": int(os.environ.get("FIGSA_EMAIL_PORT", "25")),
+                "username": os.environ.get("FIGSA_EMAIL_USER", ""),
+                "password": os.environ.get("FIGSA_EMAIL_PASSWORD", ""),
+                "use_tls": os.environ.get("FIGSA_EMAIL_USE_TLS", "0") == "1",
+            },
+        },
+    }
+
+DEFAULT_FROM_EMAIL = os.environ.get("FIGSA_DEFAULT_FROM_EMAIL", "noreply@figsa.local")
 
 # Production security switches (enabled when FIGSA_DEBUG=0).
 if not DEBUG:
